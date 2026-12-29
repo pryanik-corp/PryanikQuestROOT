@@ -15,6 +15,8 @@
 |---|---|
 | `root.bat` | Запуск в один клик: меню `1` — USB, `2` — Wi-Fi (ввод IP) |
 | `root.ps1` | Вся логика: проверка версии, KASLR-проба, запуск эксплойта, проверка root |
+| `scripts.bat` | Меню-лаунчер для скриптов из `scripts/` (запуск по adb) |
+| `scripts/led_rgb.sh` | Переливает все цвета RGB на LED-индикаторах шлема |
 | `payload/` | 13 файлов эксплойта KukiMisu (BUFFTER): `wq7x_kprobe`, `wq7x_run`, `session.sh`, `singularity_magisk.sh`, `guard.sh`, `singularity-Magisk.apk` и др. |
 | `docs/KUKIMISU_REVERSAL.md` | Разбор KukiMisu |
 | `docs/RootFlow.java` | Оригинальная логика запуска (декомпиляция) |
@@ -42,6 +44,15 @@
 2. `1` + Enter — root по проводу (USB).
 3. `2` + Enter — root по Wi-Fi, затем введите IP шлема (например `192.168.1.50`, порт `5555` подставится сам).
 4. Дождитесь окончания (до 15 минут, не отключайте шлем).
+
+## Скрипты (`scripts.bat` + `scripts/`)
+
+- `scripts.bat` — меню: показывает все `.sh` из `scripts/`, копирует выбранный в `/data/local/tmp/` на шлеме и запускает (через `su`, если root активен, иначе от `adb shell`). Шлем ищется автоматически среди подключённых `adb devices`.
+- `scripts/led_rgb.sh` — перебор всех цветов RGB на LED-индикаторах: сам находит RGB-каналы (`red`/`green`/`blue`) в `/sys/class/leds` (если групп несколько — меняют цвет все сразу), гонит полный круг оттенков `красный → жёлтый → зелёный → голубой → синий → пурпурный → красный` и гасит индикаторы при выходе.
+  - Запуск: `scripts.bat` → `1`, либо вручную `adb push scripts/led_rgb.sh /data/local/tmp/` и `adb shell su -c sh /data/local/tmp/led_rgb.sh`.
+  - Остановка — `Ctrl+C`.
+  - Переменные: `LED_DELAY` (пауза между кадрами, сек), `LED_STEP` (шаг по палитре), `LED_ONCE=1` (один круг и выход), `LED_TRACE=1`.
+  - Нужен активный root (после `root.bat`): session.sh открывает `brightness` на запись.
 
 ## Важно
 
