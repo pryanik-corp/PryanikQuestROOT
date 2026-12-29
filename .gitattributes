@@ -1,0 +1,10 @@
+# Keep shell scripts LF (they are executed on Android), Windows scripts CRLF
+*.sh text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.md text eol=lf
+# Payload binaries: never touch line endings
+payload/* binary
+*.apk binary
+*.so binary
+*.zip binary
