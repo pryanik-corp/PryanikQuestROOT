@@ -309,6 +309,12 @@ foreach ($ln in ($st -split "`r?`n")) {
 }
 foreach ($a in $ASSET_NAMES) {
     $dn = Get-DeviceFileName $a
+    if (-not $got.ContainsKey($dn)) {
+        # Повторная одиночная проверка: общий вывод sha256sum мог потерять строку.
+        $one = Invoke-DeviceShell -Command ('sha256sum /data/local/tmp/' + $dn)
+        $mm = [regex]::Match($one.Trim(), '^([0-9a-fA-F]{64})\s+(\S+)$')
+        if ($mm.Success) { $got[$dn] = $mm.Groups[1].Value.ToLowerInvariant() }
+    }
     if (-not $got.ContainsKey($dn)) { Fail ("На шлеме не найден файл " + $dn) }
     if ($got[$dn] -ne $EXPECTED_HASHES[$a]) { Fail ("Хэш на шлеме не совпал: " + $dn) }
 }
@@ -384,7 +390,7 @@ if ($log -notmatch 'SESSION_RC=0') { Fail "В логе эксплойта нет
 if (($log -notmatch 'STAGE1_LEAK') -or ($log -notmatch 'STAGE2_FINAL_ARMED')) {
     Fail "В логе эксплойта нет маркеров STAGE1_LEAK / STAGE2_FINAL_ARMED. Перезагрузите шлем и повторите."
 }
-if (-not [regex]::IsMatch($log, '(?m)^KASLR slide=' + [regex]::Escape($slideHex) + '(\s|$)')) {
+if (-not [regex]::IsMatch($log, '(?m)^KASLR slide=(?:0x)?' + [regex]::Escape($slideHex) + '(\s|$)')) {
     Fail ("Эксплойт не использовал вычисленный slide " + $slideHex + ". Перезагрузите шлем и повторите.")
 }
 if ($log -notmatch 'CapEff:\s*000001ffffffffff') { Fail "Лог эксплойта не показывает полный набор capabilities (CapEff=000001ffffffffff)." }
