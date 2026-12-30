@@ -130,6 +130,31 @@ function Get-FilterWarn {
     return $good[$good.Count - 1]
 }
 
+function Enable-WifiAdb {
+    # После рута по USB включает ADB по Wi-Fi (порт 5555) и подключается.
+    if ($Mode -ne 'usb') { return }
+    Write-Step "Включаю ADB по Wi-Fi..."
+    $ipOut = Invoke-DeviceShell -Command "ip -f inet addr show wlan0 2>/dev/null"
+    $m = [regex]::Match($ipOut, 'inet\s+([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)')
+    if (-not $m.Success) {
+        Write-Host "    Не удалось определить IP шлема (wlan0). Пропускаю включение ADB по Wi-Fi." -ForegroundColor Yellow
+        return
+    }
+    $ip = $m.Groups[1].Value
+    $tp = Invoke-Adb -AdbArgs @('-s', $script:Serial, 'tcpip', '5555')
+    Write-Host ("    " + (($tp -replace "`r?`n", ' | ').Trim())) -ForegroundColor Gray
+    Start-Sleep -Seconds 2
+    $conn = Invoke-Adb -AdbArgs @('connect', ($ip + ':5555'))
+    Write-Host ("    " + (($conn -replace "`r?`n", ' | ').Trim())) -ForegroundColor Gray
+    $devOut = Invoke-Adb -AdbArgs @('devices')
+    if ($devOut -match ('(?m)^' + [regex]::Escape($ip) + ':5555\s+device\s*$')) {
+        Write-Host ("    ADB по Wi-Fi включён: " + $ip + ":5555") -ForegroundColor Green
+        Write-Host ("    Теперь можно без кабеля: adb connect " + $ip + ":5555") -ForegroundColor Green
+    } else {
+        Write-Host ("    ADB по Wi-Fi не подключился автоматически. Вручную: adb connect " + $ip + ":5555") -ForegroundColor Yellow
+    }
+}
+
 # ---------------------------------------------------------------- banner
 Write-Host "============================================================" -ForegroundColor DarkGray
 Write-Host "  PryanikQuestROOT - root для Meta Quest 3S (panther)" -ForegroundColor White
@@ -233,6 +258,7 @@ if (($shellIdText -match 'uid=0') -or ($suId -match 'uid=0')) {
     Write-Host ""
     Write-Host "[=] Root уже активен на этой загрузке." -ForegroundColor Green
     if ($suId -ne '') { Write-Host ("    " + $suId) } else { Write-Host ("    " + $shellIdText) }
+    Enable-WifiAdb
     exit 0
 }
 
@@ -442,4 +468,5 @@ Write-Host ("    magiskd pid: " + $magiskd + ", SELinux: " + $vEnforce)
 Write-Host ""
 Write-Host "Root рантаймовый: разделы не изменяются, после перезагрузки шлема root пропадёт."
 Write-Host "На этой загрузке повторный запуск невозможен (одна попытка на boot)."
+Enable-WifiAdb
 exit 0

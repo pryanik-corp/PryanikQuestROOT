@@ -30,6 +30,7 @@
 4. Проба `wq7x_kprobe` → WARNING `process_preds+0x6c8` в kernel-логе → вычисление KASLR-слайда (`x28 − 0xffffffc009edf178`).
 5. Запуск `wq7x_run` (SO_REUSEPORT UAF) → uid 0 → `session.sh` → Singularity Magisk (runtime, без записи разделов).
 6. Проверка результата: `su -c id` = `uid=0(root)`, `magiskd` запущен, SELinux `Permissive`, `ROOTBEER_RESULT=1`.
+7. После рута по USB-кабелю скрипт включает **ADB по Wi-Fi**: `adb tcpip 5555`, берёт IP из `wlan0`, подключается `adb connect <IP>:5555` и печатает адрес для подключения без кабеля (так же работает и при повторном запуске, когда root уже активен).
 
 ## Требования
 
