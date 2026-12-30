@@ -133,10 +133,18 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 def run_adb(args, timeout=8):
     try:
-        p = subprocess.run([ADB, *args], capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
+        p = subprocess.run([ADB, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=timeout, creationflags=NO_WINDOW)
         return p.stdout.decode("utf-8", "replace")
-    except Exception:
-        return ""
+    except subprocess.TimeoutExpired:
+        return "adb: таймаут %d с" % timeout
+    except Exception as e:
+        return "adb: ошибка: %s" % e
+
+
+def is_wifi_serial(s):
+    # ip:port, либо mDNS-имя беспроводной отладки (adb-<serial>-<id>._adb-tls-connect._tcp)
+    return ":" in s or "_adb-tls-connect" in s or s.endswith("._tcp")
 
 
 # ------------------------------------------------------------------ PIL-помощники
@@ -448,9 +456,12 @@ class QuestApp:
                 return {"status": "offline", "info": {}}
             return {"status": "none", "info": {}}
 
-        usb = [e for e in devices if ":" not in e[0]]
-        wifi = [e for e in devices if ":" in e[0]]
-        serial = (usb[0] if usb else devices[0])[0]
+        usb = [e for e in devices if not is_wifi_serial(e[0])]
+        wifi = [e for e in devices if is_wifi_serial(e[0])]
+        wifi_ip = [e for e in wifi if ":" in e[0]]
+        wifi_mdns = [e for e in wifi if ":" not in e[0]]
+        wifi_pick = wifi_ip or wifi_mdns
+        serial = usb[0][0] if usb else (wifi_ip[0][0] if wifi_ip else devices[0][0])
 
         cmd = "\n".join([
             "echo BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)",
@@ -474,7 +485,7 @@ class QuestApp:
             "status": "device",
             "serial": serial,
             "usb_serial": usb[0][0] if usb else "",
-            "wifi_serial": wifi[0][0] if wifi else "",
+            "wifi_serial": wifi_pick[0][0] if wifi_pick else "",
             "info": info,
         }
 
@@ -669,10 +680,16 @@ class QuestApp:
             cache = CACHE_DIR
             cache.mkdir(parents=True, exist_ok=True)
             dst = cache / ("PryanikQuestROOT-%s.apk" % tag)
-            download_file(url, dst)
-            self.q.put(("log", "[UI] Скачано: %s (%d байт). Устанавливаю…" % (dst.name, dst.stat().st_size)))
+            if not dst.exists() or dst.stat().st_size == 0:
+                tmp = dst.with_name(dst.name + ".part")
+                download_file(url, tmp)
+                os.replace(tmp, dst)
+                self.q.put(("log", "[UI] Скачано: %s (%d байт). Устанавливаю…" % (dst.name, dst.stat().st_size)))
+            else:
+                self.q.put(("log", "[UI] Беру из кэша: %s. Устанавливаю…" % dst.name))
             out = run_adb(["-s", serial, "install", "-r", str(dst)], timeout=180)
-            tail = out.strip().splitlines()[-1] if out.strip() else "нет ответа"
+            lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+            tail = " | ".join(lines[-2:]) if lines else "нет ответа"
             self.q.put(("log", "[UI] Установка: %s" % tail))
             if "Success" in out:
                 self.q.put(("log", "[UI] PryanikQuestROOT %s установлен на шлем." % tag))

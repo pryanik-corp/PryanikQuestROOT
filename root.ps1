@@ -173,7 +173,8 @@ if ($Mode -eq 'usb') {
     $netLines = @()
     foreach ($l in ($devOut -split "`r?`n")) {
         if ($l -match '^(\S+)\s+device\s*$') {
-            if ($Matches[1] -match ':') { $netLines += $Matches[1] } else { $deviceLines += $Matches[1] }
+            $ser = $Matches[1]
+            if ($ser -match ':' -or $ser -match '_adb-tls-connect') { $netLines += $ser } else { $deviceLines += $ser }
         }
     }
     if ($deviceLines.Count -eq 0) {
