@@ -8,6 +8,7 @@
 Запуск:  python quest_ui.py   (или quest_ui.bat)
 Нужны:   Python 3.9+, tkinter, Pillow, adb в PATH (или папка platform-tools рядом).
 """
+import json
 import os
 import queue
 import re
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 import tkinter as tk
@@ -52,11 +54,50 @@ CYAN_RGB = (34, 211, 238)
 GREEN_RGB = (52, 211, 153)
 AMBER_RGB = (251, 191, 36)
 
-WIN_W, WIN_H = 1080, 720
-HERO_W, HERO_H = 440, 364
+WIN_W, WIN_H = 960, 520
+HERO_W, HERO_H = 330, 273
 
 DEVICE_BUILD = "4183210031400610"
 DEVICE_KERNEL = "5.10.252-ge3ce31dc3774"
+
+REPO = "pryanik-corp/PryanikQuestROOT"
+APP_PKG = "com.pryanik.questroot"
+LATEST_API = "https://api.github.com/repos/%s/releases/latest" % REPO
+
+
+def parse_ver(s):
+    nums = re.findall(r"\d+", s or "")
+    return tuple(int(x) for x in nums[:4])
+
+
+def fetch_latest_release():
+    """Возвращает (tag, version_tuple, apk_url) последнего релиза GitHub."""
+    try:
+        req = urllib.request.Request(LATEST_API, headers={
+            "User-Agent": "PryanikQuestROOT-UI",
+            "Accept": "application/vnd.github+json",
+        })
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None, (), None
+    tag = (data.get("tag_name") or "").strip()
+    url = None
+    for a in data.get("assets") or []:
+        if (a.get("name") or "").lower().endswith(".apk"):
+            url = a.get("browser_download_url")
+            break
+    return tag, parse_ver(tag), url
+
+
+def download_file(url, dest):
+    req = urllib.request.Request(url, headers={"User-Agent": "PryanikQuestROOT-UI"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
+        while True:
+            chunk = r.read(65536)
+            if not chunk:
+                break
+            f.write(chunk)
 
 
 def find_adb():
@@ -172,16 +213,16 @@ class QuestApp:
             pass
 
         # шрифты
-        self.f_h1 = tkfont.Font(family="Segoe UI", size=22, weight="bold")
-        self.f_sub = tkfont.Font(family="Segoe UI", size=9)
-        self.f_btn = tkfont.Font(family="Segoe UI", size=11, weight="bold")
-        self.f_pill = tkfont.Font(family="Segoe UI", size=10, weight="bold")
-        self.f_dev = tkfont.Font(family="Segoe UI", size=13, weight="bold")
-        self.f_small = tkfont.Font(family="Segoe UI", size=9)
-        self.f_lbl = tkfont.Font(family="Segoe UI", size=9)
-        self.f_val = tkfont.Font(family="Segoe UI", size=9, weight="bold")
-        self.f_log = tkfont.Font(family="Consolas", size=9)
-        self.f_h2 = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+        self.f_h1 = tkfont.Font(family="Segoe UI", size=18, weight="bold")
+        self.f_sub = tkfont.Font(family="Segoe UI", size=8)
+        self.f_btn = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+        self.f_pill = tkfont.Font(family="Segoe UI", size=9, weight="bold")
+        self.f_dev = tkfont.Font(family="Segoe UI", size=12, weight="bold")
+        self.f_small = tkfont.Font(family="Segoe UI", size=8)
+        self.f_lbl = tkfont.Font(family="Segoe UI", size=8)
+        self.f_val = tkfont.Font(family="Segoe UI", size=8, weight="bold")
+        self.f_log = tkfont.Font(family="Consolas", size=8)
+        self.f_h2 = tkfont.Font(family="Segoe UI", size=9, weight="bold")
 
         self.q = queue.Queue()
         self.refresh_evt = threading.Event()
@@ -194,6 +235,13 @@ class QuestApp:
         self._hero_cache = {}
         self._last_status = None
         self._last_serial = None
+        self._rel_tag = None
+        self._rel_ver = ()
+        self._rel_url = None
+        self._rel_at = 0.0
+        self._rel_loading = False
+        self._installing = False
+        self._last_install = None
 
         self._build_ui()
         self._load_hero()
@@ -209,46 +257,46 @@ class QuestApp:
     # ---------------------------------------------------------- построение UI
     def _build_ui(self):
         # -------- левая карточка: передняя часть шлема + статус
-        self.left = tk.Canvas(self.root, width=476, height=672, bg=BG, highlightthickness=0)
-        self.left.place(x=24, y=24)
-        self.left_bg = rounded_photo(476, 672, 26, CARD, outline=CARD_EDGE, ow=1)
+        self.left = tk.Canvas(self.root, width=360, height=480, bg=BG, highlightthickness=0)
+        self.left.place(x=20, y=20)
+        self.left_bg = rounded_photo(360, 480, 22, CARD, outline=CARD_EDGE, ow=1)
         self.left.create_image(0, 0, anchor="nw", image=self.left_bg)
 
-        self.hero_item = self.left.create_image(238, 206, anchor="center")
+        self.hero_item = self.left.create_image(180, 156, anchor="center")
         self.hero_placeholder = tk.PhotoImage(width=HERO_W, height=HERO_H)
 
-        self.pill_item = self.left.create_image(238, 434, anchor="center")
-        self.pill_dot = self.left.create_oval(80, 427, 94, 441, fill=MUTED, outline="")
-        self.pill_text = self.left.create_text(110, 434, anchor="w", text="Поиск шлема…",
+        self.pill_item = self.left.create_image(180, 322, anchor="center")
+        self.pill_dot = self.left.create_oval(60, 315, 74, 329, fill=MUTED, outline="")
+        self.pill_text = self.left.create_text(86, 322, anchor="w", text="Поиск шлема…",
                                                font=self.f_pill, fill=TEXT)
 
-        self.dev_title = self.left.create_text(238, 488, text="Шлем не найден", font=self.f_dev, fill=TEXT)
-        self.dev_sub = self.left.create_text(238, 514, text="Подключите шлем по USB",
+        self.dev_title = self.left.create_text(180, 362, text="Шлем не найден", font=self.f_dev, fill=TEXT)
+        self.dev_sub = self.left.create_text(180, 384, text="Подключите шлем по USB",
                                              font=self.f_small, fill=MUTED)
 
-        self.left.create_line(70, 548, 406, 548, fill=LINE)
-        self.left.create_text(238, 574, text="Root рантаймовый — разделы не изменяются.",
+        self.left.create_line(44, 402, 316, 402, fill=LINE)
+        self.left.create_text(180, 420, text="Root рантаймовый — разделы не изменяются.",
                               font=self.f_small, fill=DIM)
-        self.left.create_text(238, 596, text="После перезагрузки шлема root пропадёт.",
+        self.left.create_text(180, 440, text="После перезагрузки шлема root пропадёт.",
                               font=self.f_small, fill=DIM)
-        self.left.create_text(238, 628, text="Проба KASLR  →  эксплойт  →  Magisk",
+        self.left.create_text(180, 464, text="Проба KASLR  →  эксплойт  →  Magisk",
                               font=self.f_h2, fill=LINE)
 
         # -------- правая часть: заголовок
-        self.header = tk.Canvas(self.root, width=540, height=86, bg=BG, highlightthickness=0)
-        self.header.place(x=516, y=20)
-        self.header.create_text(0, 2, anchor="nw", text="PryanikQuestROOT",
+        self.header = tk.Canvas(self.root, width=550, height=62, bg=BG, highlightthickness=0)
+        self.header.place(x=392, y=14)
+        self.header.create_text(0, 0, anchor="nw", text="PryanikQuestROOT",
                                 font=self.f_h1, fill=TEXT)
-        self.header.create_text(2, 56, anchor="nw",
+        self.header.create_text(2, 42, anchor="nw",
                                 text="Meta Quest 3S  ·  build %s  ·  kernel %s" % (DEVICE_BUILD, DEVICE_KERNEL),
                                 font=self.f_sub, fill=MUTED)
 
         # -------- карточка устройства
-        self.info = tk.Canvas(self.root, width=540, height=256, bg=BG, highlightthickness=0)
-        self.info.place(x=516, y=104)
-        self.info_bg = rounded_photo(540, 256, 22, CARD, outline=CARD_EDGE, ow=1)
+        self.info = tk.Canvas(self.root, width=550, height=232, bg=BG, highlightthickness=0)
+        self.info.place(x=392, y=78)
+        self.info_bg = rounded_photo(550, 232, 20, CARD, outline=CARD_EDGE, ow=1)
         self.info.create_image(0, 0, anchor="nw", image=self.info_bg)
-        self.info.create_text(26, 18, anchor="nw", text="Устройство", font=self.f_h2, fill=MUTED)
+        self.info.create_text(22, 12, anchor="nw", text="Устройство", font=self.f_h2, fill=MUTED)
 
         rows = [
             ("model", "Модель"),
@@ -259,40 +307,41 @@ class QuestApp:
             ("selinux", "SELinux"),
             ("root", "Root"),
             ("wifi", "Wi-Fi ADB"),
+            ("app", "Приложение"),
         ]
         self.row_items = {}
-        y = 48
+        y = 38
         for key, label in rows:
-            self.info.create_text(26, y, anchor="w", text=label, font=self.f_lbl, fill=MUTED)
-            it = self.info.create_text(176, y, anchor="w", text="—", font=self.f_val, fill=DIM)
+            self.info.create_text(22, y, anchor="w", text=label, font=self.f_lbl, fill=MUTED)
+            it = self.info.create_text(160, y, anchor="w", text="—", font=self.f_val, fill=DIM)
             self.row_items[key] = it
-            y += 25
+            y += 21
 
         # -------- кнопки
-        self.buttons = tk.Canvas(self.root, width=540, height=52, bg=BG, highlightthickness=0)
-        self.buttons.place(x=516, y=368)
+        self.buttons = tk.Canvas(self.root, width=550, height=42, bg=BG, highlightthickness=0)
+        self.buttons.place(x=392, y=316)
         self.btn_usb = RButton(self.buttons, "Root по USB", lambda: self._ask_root("usb"),
-                               w=176, h=46, color="#2dd4bf", hover="#5eead4", fg="#03231f",
+                               w=176, h=42, color="#2dd4bf", hover="#5eead4", fg="#03231f",
                                font=self.f_btn)
-        self.btn_usb.place(x=0, y=2)
+        self.btn_usb.place(x=0, y=0)
         self.btn_wifi = RButton(self.buttons, "Root по Wi-Fi", lambda: self._ask_root("wifi"),
-                                w=176, h=46, color="#818cf8", hover="#a5b4fc", fg="#0c1130",
+                                w=176, h=42, color="#818cf8", hover="#a5b4fc", fg="#0c1130",
                                 font=self.f_btn)
-        self.btn_wifi.place(x=186, y=2)
+        self.btn_wifi.place(x=187, y=0)
         self.btn_refresh = RButton(self.buttons, "Обновить", self._on_refresh,
-                                   w=148, h=46, color="#24344f", hover="#31456a", fg="#dbe6f7",
+                                   w=176, h=42, color="#24344f", hover="#31456a", fg="#dbe6f7",
                                    font=self.f_btn)
-        self.btn_refresh.place(x=372, y=2)
+        self.btn_refresh.place(x=374, y=0)
         self.btn_usb.set_enabled(False)
         self.btn_wifi.set_enabled(False)
 
         # -------- лог
-        self.logc = tk.Canvas(self.root, width=540, height=266, bg=BG, highlightthickness=0)
-        self.logc.place(x=516, y=430)
-        self.logc_bg = rounded_photo(540, 266, 22, CARD, outline=CARD_EDGE, ow=1)
+        self.logc = tk.Canvas(self.root, width=550, height=130, bg=BG, highlightthickness=0)
+        self.logc.place(x=392, y=366)
+        self.logc_bg = rounded_photo(550, 130, 20, CARD, outline=CARD_EDGE, ow=1)
         self.logc.create_image(0, 0, anchor="nw", image=self.logc_bg)
-        self.logc.create_text(22, 16, anchor="nw", text="Лог", font=self.f_h2, fill=MUTED)
-        self.copy_lbl = self.logc.create_text(520, 16, anchor="ne", text="копировать",
+        self.logc.create_text(20, 10, anchor="nw", text="Лог", font=self.f_h2, fill=MUTED)
+        self.copy_lbl = self.logc.create_text(530, 10, anchor="ne", text="копировать",
                                               font=self.f_small, fill=DIM)
         self.logc.tag_bind(self.copy_lbl, "<Button-1>", lambda _e: self._copy_log())
         self.logc.tag_bind(self.copy_lbl, "<Enter>", lambda _e: self.logc.itemconfigure(self.copy_lbl, fill=CYAN))
@@ -307,7 +356,7 @@ class QuestApp:
         self.log.configure(yscrollcommand=sb.set)
         self.log.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.logc.create_window(16, 42, anchor="nw", width=508, height=206, window=self.log_frame)
+        self.logc.create_window(12, 30, anchor="nw", width=526, height=92, window=self.log_frame)
 
         self._append_log("[UI] Готов. Подключите шлем по USB и разрешите отладку.")
 
@@ -394,6 +443,7 @@ class QuestApp:
             "echo ID=$(id)",
             "echo SU=$(timeout 5 su -c id 2>/dev/null | head -n 1)",
             "echo WLAN=$(ip -f inet addr show wlan0 2>/dev/null | awk '/inet / {print $2}')",
+            "echo QROOT_VER=$(dumpsys package com.pryanik.questroot 2>/dev/null | grep -m1 versionName | cut -d= -f2)",
         ])
         info_out = run_adb(["-s", serial, "shell", cmd], timeout=10)
         info = {}
@@ -428,7 +478,7 @@ class QuestApp:
         key = (fill, outline)
         img = self.pill_cache.get(key)
         if img is None:
-            img = rounded_photo(340, 42, 21, fill, outline=outline, ow=1)
+            img = rounded_photo(300, 36, 18, fill, outline=outline, ow=1)
             self.pill_cache[key] = img
         return img
 
@@ -505,6 +555,10 @@ class QuestApp:
             else:
                 self._set_row("wifi", "выключен", DIM)
 
+            qv = info.get("QROOT_VER", "")
+            self._show_app_row(qv)
+            self._maybe_update_app(serial, qv)
+
             self.btn_usb.set_enabled(not self.busy)
             self.btn_wifi.set_enabled(not self.busy)
 
@@ -529,7 +583,7 @@ class QuestApp:
         self.left.itemconfigure(self.hero_item, image=self.dim_photo)
         self.left.itemconfigure(self.dev_title, text="Шлем не подключён", fill=TEXT)
         self.left.itemconfigure(self.dev_sub, text=subtitle, fill=MUTED)
-        for key in ("model", "kernel", "build", "boot", "batt", "selinux", "root", "wifi"):
+        for key in ("model", "kernel", "build", "boot", "batt", "selinux", "root", "wifi", "app"):
             self._set_row(key, "—", DIM)
         self.btn_usb.set_enabled(False)
         self.btn_wifi.set_enabled(False)
@@ -539,6 +593,75 @@ class QuestApp:
             self.pulse_i = (self.pulse_i + 1) % len(self.pulse_frames)
             self.left.itemconfigure(self.hero_item, image=self.pulse_frames[self.pulse_i])
         self.root.after(260, self._pulse_tick)
+
+    # ---------------------------------------------------------- приложение на шлеме
+    def _show_app_row(self, ver):
+        if ver:
+            vt = parse_ver(ver)
+            if self._rel_tag and self._rel_ver and vt < self._rel_ver:
+                self._set_row("app", "v%s → %s" % (ver, self._rel_tag), AMBER)
+            elif self._rel_tag:
+                self._set_row("app", "v%s  ✓" % ver, GREEN)
+            else:
+                self._set_row("app", "v%s" % ver, TEXT)
+        else:
+            self._set_row("app", "не установлено", AMBER)
+
+    def _refresh_release_bg(self):
+        if self._rel_loading:
+            return
+        self._rel_loading = True
+
+        def work():
+            tag, vt, url = fetch_latest_release()
+            self._rel_loading = False
+            self._rel_at = time.time()
+            if tag and url:
+                changed = tag != self._rel_tag
+                self._rel_tag, self._rel_ver, self._rel_url = tag, vt, url
+                if changed:
+                    self.q.put(("log", "[UI] GitHub: последний релиз %s" % tag))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _maybe_update_app(self, serial, ver):
+        if self._installing or self.busy or not serial:
+            return
+        if time.time() - self._rel_at > 300:
+            self._refresh_release_bg()
+        tag = self._rel_tag
+        if not tag or not self._rel_url:
+            return
+        outdated = (not ver) or (parse_ver(ver) < self._rel_ver)
+        if not outdated:
+            return
+        now = time.time()
+        if self._last_install and self._last_install[0] == serial and \
+                self._last_install[1] == tag and now - self._last_install[2] < 120:
+            return
+        self._last_install = (serial, tag, now)
+        self._installing = True
+        was = ("v" + ver) if ver else "не установлено"
+        self.q.put(("log", "[UI] PryanikQuestROOT на шлеме: %s — качаю %s с GitHub…" % (was, tag)))
+        threading.Thread(target=self._install_app_bg, args=(serial, tag, self._rel_url), daemon=True).start()
+
+    def _install_app_bg(self, serial, tag, url):
+        try:
+            cache = BASE_DIR / "_cache"
+            cache.mkdir(exist_ok=True)
+            dst = cache / ("PryanikQuestROOT-%s.apk" % tag)
+            download_file(url, dst)
+            self.q.put(("log", "[UI] Скачано: %s (%d байт). Устанавливаю…" % (dst.name, dst.stat().st_size)))
+            out = run_adb(["-s", serial, "install", "-r", str(dst)], timeout=180)
+            tail = out.strip().splitlines()[-1] if out.strip() else "нет ответа"
+            self.q.put(("log", "[UI] Установка: %s" % tail))
+            if "Success" in out:
+                self.q.put(("log", "[UI] PryanikQuestROOT %s установлен на шлем." % tag))
+        except Exception as e:
+            self.q.put(("log", "[UI] Автообновление приложения не удалось: %s" % e))
+        finally:
+            self._installing = False
+            self.refresh_evt.set()
 
     # ---------------------------------------------------------- лог
     def _append_log(self, text):
