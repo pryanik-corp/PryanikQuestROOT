@@ -69,6 +69,9 @@ function Invoke-Adb {
 
 function Invoke-DeviceShell {
     param([string]$Command)
+    # Многострочные команды уходят в sh на шлеме: CRLF (например, из скачанного с GitHub zip) ломает
+    # разбор '2>&1' (mksh видит '2>&1\r'), поэтому перед отправкой приводим строки к LF.
+    $Command = $Command.Replace("`r`n", "`n").Replace("`r", "`n")
     return (Invoke-Adb -AdbArgs @('-s', $script:Serial, 'shell', $Command))
 }
 
