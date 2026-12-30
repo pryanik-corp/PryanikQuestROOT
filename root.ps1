@@ -339,8 +339,15 @@ echo FILTERPROBE_RC=$?
 echo ===KERNEL_TAIL===
 logcat -b kernel -d -t 512
 '@
-$probeOut = Invoke-DeviceShell -Command $probeCmd
-$probeRc = Get-Marked $probeOut 'FILTERPROBE_RC'
+$probeOut = ''
+$probeRc = ''
+for ($probeTry = 1; $probeTry -le 3; $probeTry++) {
+    $probeOut = Invoke-DeviceShell -Command $probeCmd
+    $probeRc = Get-Marked $probeOut 'FILTERPROBE_RC'
+    if ($probeRc -eq '0') { break }
+    Write-Host ("    Проба не удалась (код " + $probeRc + "), повтор " + $probeTry + " из 3...") -ForegroundColor Yellow
+    Start-Sleep -Seconds 2
+}
 if ($probeRc -ne '0') { Fail ("wq7x_kprobe завершился с кодом " + $probeRc + ". Перезагрузите шлем и повторите.") }
 $probeStart = Get-Marked $probeOut 'PROBE_START'
 if ($probeStart -eq '') { Fail "Не удалось получить время старта пробы. Перезагрузите шлем и повторите." }
