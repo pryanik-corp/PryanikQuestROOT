@@ -16,8 +16,7 @@
 | `root.bat` | Запуск в один клик: меню `1` — USB, `2` — Wi-Fi (ввод IP) |
 | `root.ps1` | Вся логика: проверка версии, KASLR-проба, запуск эксплойта, проверка root |
 | `quest_ui.bat` | Запуск настольного UI на Python |
-| `quest_ui.py` | UI (tkinter + Pillow): при подключении показывает переднюю часть шлема, данные устройства, кнопки root и живой лог |
-| `ui_assets/` | Иллюстрация передней части Quest 3S (`quest3s_front.png`) и её генератор `draw_quest3s_front.py` |
+| `winapp/` | Исходники ПК-UI и сборка автономного `PryanikQuestROOT-1.0.0.exe`: `quest_ui.py`, `build_exe.ps1`, `version_info.txt`, `ui_assets/` (картинка шлема, иконка, генератор), `requirements.txt`, `README.md` |
 | `PryanikQuestROOT.apk` | Приложение для шлема: рут прямо с Quest через Wireless ADB (сопряжение по 6-значному коду) |
 | `app/` | Исходники Android-приложения (Java: `MainActivity`, `ConnectionManager`, `RootFlow`; WADB-библиотека) и `build_apk.ps1` |
 | `scripts.bat` | Меню-лаунчер для скриптов из `scripts/` (запуск по adb) |
@@ -51,17 +50,19 @@
 3. `2` + Enter — root по Wi-Fi, затем введите IP шлема (например `192.168.1.50`, порт `5555` подставится сам).
 4. Дождитесь окончания (до 15 минут, не отключайте шлем).
 
-## Настольный UI (Python)
+## Настольный UI
 
-Запуск: `quest_ui.bat` (или `python quest_ui.py`).
+Запуск: `quest_ui.bat` (или `python winapp\quest_ui.py`), либо готовый `PryanikQuestROOT-1.0.0.exe` из релиза [v1.0.0](https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.0) — автономный exe для Windows, Python и adb уже внутри.
 
-- Требования: Python 3.9+ (tkinter входит в установку Python для Windows) и Pillow (`pip install pillow`).
+- Требования для запуска из исходников: Python 3.9+ (tkinter входит в установку Python для Windows) и Pillow (`pip install pillow`).
 - UI сам опрашивает `adb devices` каждые ~2 секунды:
   - **шлем подключён** — слева ярко показывается **передняя часть Quest 3S** с пульсирующим свечением (бирюзовое — root не получен, зелёное — root активен), статус «Шлем подключён · ROOT активен»;
   - **шлем не подключён / ожидает разрешения / offline** — приглушённый силуэт и подсказка, что делать;
   - если подходит версия (`panther`, сборка `4183210031400610`, ядро `5.10.252-ge3ce31dc3774`) — строка «Модель» зелёная.
 - Справа: карточка устройства (модель, ядро, сборка, Boot ID, батарея, SELinux, Root, Wi-Fi ADB), кнопки **Root по USB**, **Root по Wi-Fi** (спросит IP, подставит IP из `wlan0`) и **Обновить**, а также живой лог выполнения `root.ps1` с кнопкой «копировать».
 - Кнопки root запускают `root.ps1` в фоне с передачей вывода в лог; после завершения состояние обновляется автоматически.
+- Строка «Приложение» показывает установленную на шлеме версию `PryanikQuestROOT.apk`; если приложения нет или в GitHub вышла новая версия — UI сам скачивает APK из последнего релиза и ставит его на шлем.
+- Сборка автономного exe: `winapp\build_exe.ps1` (версии инструментов и подробности — в `winapp/README.md`).
 
 ## Приложение для шлема (`PryanikQuestROOT.apk`)
 

@@ -8,15 +8,15 @@ if errorlevel 1 goto NOPY
 
 where pythonw >nul 2>nul
 if not errorlevel 1 (
-  start "" pythonw "%~dp0quest_ui.py"
+  start "" pythonw "%~dp0winapp\quest_ui.py"
   exit /b 0
 )
-python "%~dp0quest_ui.py"
+python "%~dp0winapp\quest_ui.py"
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" pause
 exit /b %RC%
 
 :NOPY
-echo Python не найден. Установите Python 3 с python.org и повторите.
+echo Python не найден. Установите Python 3 с python.org или используйте PryanikQuestROOT-1.0.0.exe из релиза.
 pause
 exit /b 1

@@ -5,8 +5,8 @@
 данные устройства (модель, ядро, сборка, boot id, батарея, SELinux, root, Wi-Fi ADB)
 и позволяет запустить root по USB или Wi-Fi с живым логом.
 
-Запуск:  python quest_ui.py   (или quest_ui.bat)
-Нужны:   Python 3.9+, tkinter, Pillow, adb в PATH (или папка platform-tools рядом).
+Запуск:  python winapp/quest_ui.py   (или quest_ui.bat), либо собранный PryanikQuestROOT-1.0.0.exe.
+Нужны:   Python 3.9+, tkinter, Pillow, adb в PATH (для exe всё уже внутри).
 """
 import json
 import os
@@ -24,9 +24,21 @@ import tkinter as tk
 from tkinter import font as tkfont
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageTk
 
-BASE_DIR = Path(__file__).resolve().parent
-ASSETS_DIR = BASE_DIR / "ui_assets"
+APP_VERSION = "1.0.0"
+
+# В собранном PyInstaller .exe ресурсы лежат в _MEIPASS, а exe — в BASE_DIR.
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+    RES_DIR = Path(getattr(sys, "_MEIPASS", str(BASE_DIR)))
+    CACHE_DIR = Path(os.environ.get("LOCALAPPDATA") or str(Path.home())) / "PryanikQuestROOT" / "cache"
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+    RES_DIR = BASE_DIR
+    CACHE_DIR = BASE_DIR / "_cache"
+
+ASSETS_DIR = RES_DIR / "ui_assets"
 HERO_PATH = ASSETS_DIR / "quest3s_front.png"
+ICON_PATH = ASSETS_DIR / "app_icon.ico"
 
 if os.name == "nt":
     try:
@@ -66,8 +78,10 @@ LATEST_API = "https://api.github.com/repos/%s/releases/latest" % REPO
 
 
 def parse_ver(s):
-    nums = re.findall(r"\d+", s or "")
-    return tuple(int(x) for x in nums[:4])
+    nums = [int(x) for x in re.findall(r"\d+", s or "")[:4]]
+    while len(nums) > 1 and nums[-1] == 0:
+        nums.pop()
+    return tuple(nums)
 
 
 def fetch_latest_release():
@@ -101,6 +115,9 @@ def download_file(url, dest):
 
 
 def find_adb():
+    bundled = RES_DIR / "adb.exe" if os.name == "nt" else RES_DIR / "adb"
+    if bundled.exists():
+        return str(bundled)
     exe = shutil.which("adb")
     if exe:
         return exe
@@ -203,12 +220,12 @@ class QuestApp:
     def __init__(self, root, shot_path=None):
         self.root = root
         self.shot_path = shot_path
-        root.title("PryanikQuestROOT — Meta Quest 3S")
+        root.title("PryanikQuestROOT v%s — Meta Quest 3S" % APP_VERSION)
         root.configure(bg=BG)
         root.geometry("%dx%d" % (WIN_W, WIN_H))
         root.resizable(False, False)
         try:
-            root.iconbitmap(default="")
+            root.iconbitmap(default=str(ICON_PATH) if ICON_PATH.exists() else "")
         except Exception:
             pass
 
@@ -287,6 +304,8 @@ class QuestApp:
         self.header.place(x=392, y=14)
         self.header.create_text(0, 0, anchor="nw", text="PryanikQuestROOT",
                                 font=self.f_h1, fill=TEXT)
+        self.header.create_text(548, 7, anchor="ne", text="v" + APP_VERSION,
+                                font=self.f_pill, fill=MUTED)
         self.header.create_text(2, 42, anchor="nw",
                                 text="Meta Quest 3S  ·  build %s  ·  kernel %s" % (DEVICE_BUILD, DEVICE_KERNEL),
                                 font=self.f_sub, fill=MUTED)
@@ -647,8 +666,8 @@ class QuestApp:
 
     def _install_app_bg(self, serial, tag, url):
         try:
-            cache = BASE_DIR / "_cache"
-            cache.mkdir(exist_ok=True)
+            cache = CACHE_DIR
+            cache.mkdir(parents=True, exist_ok=True)
             dst = cache / ("PryanikQuestROOT-%s.apk" % tag)
             download_file(url, dst)
             self.q.put(("log", "[UI] Скачано: %s (%d байт). Устанавливаю…" % (dst.name, dst.stat().st_size)))
@@ -744,16 +763,28 @@ class QuestApp:
         dlg.bind("<Return>", ok)
         dlg.bind("<Escape>", lambda _e: dlg.destroy())
 
+    def _find_root_script(self):
+        # exe: root.ps1 лежит внутри _MEIPASS; dev-режим: winapp/quest_ui.py -> root.ps1 в корне репозитория
+        for cand in (RES_DIR / "root.ps1", BASE_DIR / "root.ps1", BASE_DIR.parent / "root.ps1"):
+            if cand.exists():
+                return cand
+        return None
+
     def _start_root(self, mode, ip=None):
         if self.busy:
             return
-        script = BASE_DIR / "root.ps1"
-        if not script.exists():
-            self._append_log("[UI] Не найден root.ps1 рядом с quest_ui.py")
+        script = self._find_root_script()
+        if script is None:
+            self._append_log("[UI] Не найден root.ps1 рядом с приложением или в корне репозитория")
             return
-        ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; & '%s' -Mode %s" % (str(script), mode)
+
+        def _q(s):
+            return str(s).replace("'", "''")
+
+        ps = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; & '%s' -Mode %s -AdbPath '%s'" % (
+            _q(script), mode, _q(ADB))
         if mode == "wifi" and ip:
-            ps += " -Ip '%s'" % ip
+            ps += " -Ip '%s'" % _q(ip)
         ps += "; exit $LASTEXITCODE"
         args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps]
         self.busy = True
@@ -761,7 +792,7 @@ class QuestApp:
         self.btn_wifi.set_enabled(False)
         self._append_log("=" * 66)
         self._append_log("[UI] Запуск root.ps1 -Mode %s%s" % (mode, (" -Ip " + ip) if ip else ""))
-        threading.Thread(target=self._run_proc, args=(args,), daemon=True).start()
+        threading.Thread(target=self._run_proc, args=(args, str(script.parent)), daemon=True).start()
 
     @staticmethod
     def _dec_line(raw):
@@ -770,9 +801,9 @@ class QuestApp:
         except UnicodeDecodeError:
             return raw.decode("cp866", "replace")
 
-    def _run_proc(self, args):
+    def _run_proc(self, args, cwd):
         try:
-            p = subprocess.Popen(args, cwd=str(BASE_DIR), stdout=subprocess.PIPE,
+            p = subprocess.Popen(args, cwd=cwd, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
             for raw in iter(p.stdout.readline, b""):
                 line = self._dec_line(raw).rstrip("\r\n")

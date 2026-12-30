@@ -2,3 +2,6 @@ __pycache__/
 _cache/
 *.pyc
 PryanikQuestROOT.apk.idsig
+build/
+dist/
+*.spec
