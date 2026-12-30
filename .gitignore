@@ -1,7 +1,8 @@
-__pycache__/
+﻿__pycache__/
 _cache/
 *.pyc
 PryanikQuestROOT.apk.idsig
 build/
 dist/
 *.spec
+KukiMisuQ3s.apk
