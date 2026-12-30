@@ -1,4 +1,4 @@
-# Сборка PryanikQuestROOT.apk без Android Studio (только JDK 17+ и Android SDK build-tools).
+﻿# Сборка PryanikQuestROOT.apk без Android Studio (только JDK 17+ и Android SDK build-tools).
 # Требуемые файлы в $Sdk (по умолчанию %LOCALAPPDATA%\Temp\gigatool\sdk):
 #   android-34\android.jar
 #   android-14\aapt2.exe, zipalign.exe, apksigner.bat (build-tools 34)

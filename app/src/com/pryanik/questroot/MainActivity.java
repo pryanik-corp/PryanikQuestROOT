@@ -72,6 +72,10 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         cm = new ConnectionManager(getApplicationContext(), this);
         cm.start();
         appendLog("[UI] Готов. Включите «Беспроводную отладку» на шлеме и нажмите «Найти порт».");
+        Intent intent = getIntent();
+        if (intent != null && intent.getBooleanExtra("pryanik_enable_wifi", false)) {
+            enableWirelessDebugging();
+        }
     }
 
     private View buildUi() {
@@ -144,6 +148,12 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         Button devBtn = makeButton("Настройки разработчика", 0xFF24344F, C_TEXT, 11);
         devBtn.setOnClickListener(v -> openDeveloperSettings());
         row1.addView(devBtn, weightLp(1f));
+
+        Button wifiBtn = makeButton("Вкл. беспроводную отладку", 0xFF24344F, C_TEXT, 10);
+        wifiBtn.setOnClickListener(v -> enableWirelessDebugging());
+        LinearLayout.LayoutParams wfl = weightLp(1f);
+        wfl.leftMargin = dp(8);
+        row1.addView(wifiBtn, wfl);
 
         Button findBtn = makeButton("Найти порт", 0xFF24344F, C_TEXT, 11);
         findBtn.setOnClickListener(v -> {
@@ -305,6 +315,20 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
             } catch (Exception e2) {
                 appendLog("[UI] Android-настройки на шлеме не открылись — включите Wireless ADB вручную: Настройки → Для разработчиков.");
             }
+        }
+    }
+
+    /** Пытается включить «Беспроводную отладку» (нужен WRITE_SECURE_SETTINGS: выдаётся один раз с ПК). */
+    private void enableWirelessDebugging() {
+        try {
+            Settings.Global.putInt(getContentResolver(), "adb_wifi_enabled", 1);
+            appendLog("[UI] Запрошено включение беспроводной отладки (adb_wifi_enabled=1). Подтвердите запрос на шлеме, если появится.");
+            cm.startPairingDiscovery();
+        } catch (SecurityException e) {
+            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
+            appendLog("[UI] Либо включите беспроводную отладку вручную: Настройки → Для разработчиков → Беспроводная отладка.");
+        } catch (Exception e) {
+            appendLog("[UI] Не удалось включить беспроводную отладку: " + e.getMessage());
         }
     }
 
