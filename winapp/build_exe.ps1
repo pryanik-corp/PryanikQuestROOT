@@ -10,7 +10,7 @@ Set-Location -LiteralPath $here
 
 # --- версия берётся из APP_VERSION в quest_ui.py
 $verLine = Select-String -Path (Join-Path $here 'quest_ui.py') -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
-$version = if ($verLine) { $verLine.Matches[0].Groups[1].Value } else { '1.0.1' }
+$version = if ($verLine) { $verLine.Matches[0].Groups[1].Value } else { '1.0.2' }
 $outName = "PryanikQuestROOT-$version"
 
 # --- проверяем общие ресурсы из корня репозитория

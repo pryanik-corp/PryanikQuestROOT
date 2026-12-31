@@ -320,6 +320,9 @@ final class AppModel: ObservableObject {
                 ui("[UI] Установка: \(tail)")
                 if out.contains("Success") {
                     ui("[UI] PryanikQuestROOT \(tag) установлен на шлем.")
+                    let g = Adb.run(self.adbPath, ["-s", serial, "shell", "pm", "grant", AppConst.appPkg, "android.permission.WRITE_SECURE_SETTINGS"], timeout: 30).output
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    ui("[UI] WRITE_SECURE_SETTINGS: \(g.isEmpty ? "выдано" : g)")
                 }
             } catch {
                 ui("[UI] Автообновление приложения не удалось: \(error.localizedDescription)")

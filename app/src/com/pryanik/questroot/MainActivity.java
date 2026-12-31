@@ -79,7 +79,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         cm = new ConnectionManager(getApplicationContext(), this);
         cm.start();
         startWirelessWatch();
-        appendLog("[UI] Готов. Версия 1.0.1.");
+        appendLog("[UI] Готов. Версия 1.0.2.");
         Intent intent = getIntent();
         boolean forceEnable = intent != null && intent.getBooleanExtra("pryanik_enable_wifi", false);
         int wifi = 0;
@@ -174,7 +174,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         titles.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("v1.0.1 · Meta Quest 3S · build 4183210031400610 · kernel 5.10.252-ge3ce31dc3774");
+        sub.setText("v1.0.2 · Meta Quest 3S · build 4183210031400610 · kernel 5.10.252-ge3ce31dc3774");
         sub.setTextColor(C_MUTED);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         titles.addView(sub);

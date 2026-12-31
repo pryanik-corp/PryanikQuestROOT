@@ -420,6 +420,12 @@ cat /data/local/tmp/rootbeer_result 2>/dev/null
         if !suOut.contains("uid=0") {
             return fail("su -c id не вернул uid=0: \(suOut)")
         }
+        let grantOut = deviceShell("pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS", timeout: 30).trimmingCharacters(in: .whitespacesAndNewlines)
+        if grantOut.isEmpty {
+            info("Право WRITE_SECURE_SETTINGS выдано приложению PryanikQuestROOT (если оно установлено).")
+        } else {
+            info("pm grant: \(grantOut)")
+        }
 
         log("")
         log("============================================================")

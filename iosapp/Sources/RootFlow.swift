@@ -350,6 +350,12 @@ cat /data/local/tmp/rootbeer_result 2>/dev/null
         if !suOut.contains("uid=0") {
             throw AdbError.flow("su -c id не вернул uid=0: \(suOut)")
         }
+        let grantOut = (try? sh("pm grant \(AppConst.appPkg) android.permission.WRITE_SECURE_SETTINGS", timeout: 20)) ?? ""
+        if grantOut.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            info("Право WRITE_SECURE_SETTINGS выдано приложению PryanikQuestROOT (если оно установлено).")
+        } else {
+            info("pm grant: \(grantOut.trimmingCharacters(in: .whitespacesAndNewlines))")
+        }
 
         log("")
         log("============================================================")

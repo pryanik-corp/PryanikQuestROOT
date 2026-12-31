@@ -32,7 +32,7 @@ Copy-Item -Force "$repo\payload\*" "$app\assets\payload\"
 
 # 2) ресурсы
 & "$bt\aapt2.exe" compile --dir "$app\res" -o "$build\res.zip"
-& "$bt\aapt2.exe" link -o "$build\base.apk" -I $androidJar --manifest "$app\AndroidManifest.xml" -R "$build\res.zip" -A "$app\assets" --java "$build\gen" --min-sdk-version 31 --target-sdk-version 34 --version-code 6 --version-name "1.0.1"
+& "$bt\aapt2.exe" link -o "$build\base.apk" -I $androidJar --manifest "$app\AndroidManifest.xml" -R "$build\res.zip" -A "$app\assets" --java "$build\gen" --min-sdk-version 31 --target-sdk-version 34 --version-code 7 --version-name "1.0.2"
 
 # 3) компиляция Java
 $files = @()

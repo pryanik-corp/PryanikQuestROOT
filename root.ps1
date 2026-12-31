@@ -35,7 +35,7 @@ $EXPECTED_HASHES = @{
     'wq7x_run'               = '803c197d71654866a576daa7ef7ce1ac17ac93a5d4b7a68ecbb16250d5e2792e'
     'wq7x_kprobe'            = '343771e9a7429ce899b42a13d004155a143fc460fdcccaeffcfca0a144013b82'
     'buffter_payload.sh'     = 'd16fbee12664b61578556a638b6a4c6c1060613051e412d0e1ce6ae4091883b3'
-    'session.sh'             = 'a4749a81a48e0cec8d22210b470a737d890257aac55066e95b1b6f180911e221'
+    'session.sh'             = '6983412819fbe172bac2ee8a4b522745f10d9de3b2c6a73bd75d1b3292bec495'
     'singularity_magisk.sh'  = '9be9239aca86544bbd06ff7311e07ea201045ac05cf47e5a2651473dd95db379'
     'guard.sh'               = 'a1987bfb408706e4b4480dfcc178362109af05e704adad0d60e98614a7cac98f'
     'librootbeer_su.so'      = 'cbf45960c2087c48b8e612e9bdec15fef161efa536d42be0eb57f1f0ab9dc04c'
@@ -462,6 +462,12 @@ $magiskd = Get-Marked $ver 'MAGISKD'
 if ($magiskd -eq '') { Fail "Процесс magiskd не запущен." }
 $suOut = Invoke-DeviceShell -Command 'su -c id'
 if ($suOut -notmatch 'uid=0') { Fail ("su -c id не вернул uid=0: " + $suOut) }
+$grantOut = Invoke-DeviceShell -Command 'pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS'
+if ($grantOut.Trim() -eq '') {
+    Write-Host "    Право WRITE_SECURE_SETTINGS выдано приложению PryanikQuestROOT."
+} else {
+    Write-Host ("    pm grant: " + $grantOut.Trim())
+}
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Green

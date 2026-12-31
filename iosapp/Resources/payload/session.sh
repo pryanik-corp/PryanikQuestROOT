@@ -652,6 +652,18 @@ fi
 
 echo "FINAL_ENFORCE=$(getenforce 2>/dev/null) raw=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
 
+# --- grant WRITE_SECURE_SETTINGS to PryanikQuestROOT APK ---------------------
+# Android resets this development permission when the APK is reinstalled.
+# After the first successful root, grant it via the working Magisk su so the
+# app can request wireless debugging on later boots without a PC.
+if [ "$FALLBACK" = magisk ] && [ "$ENF_FINAL" = "0" ] && pidof magiskd >/dev/null 2>&1; then
+  GRANT_OUT=$(pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS 2>&1)
+  GRANT_RC=$?
+  echo "pm_grant=$GRANT_RC out=${GRANT_OUT:-ok}"
+else
+  echo "pm_grant=skipped (root not confirmed)"
+fi
+
 # --- blue LED blink for 120 s after successful root --------------------------
 # Runs detached so SESSION_DONE is not delayed. Blinks every RGB LED group
 # found in /sys/class/leds blue (red/green off), then turns them off. Only

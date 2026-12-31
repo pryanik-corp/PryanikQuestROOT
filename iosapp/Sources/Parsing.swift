@@ -2,7 +2,9 @@ import Foundation
 
 // ------------------------------------------------------------------ константы
 enum AppConst {
-    static let version = "1.0.1"
+    static let version = "1.0.2"
+    static let repo = "pryanik-corp/PryanikQuestROOT"
+    static let appPkg = "com.pryanik.questroot"
     static let deviceName = "panther"
     static let deviceBuild = "4183210031400610"
     static let deviceKernel = "5.10.252-ge3ce31dc3774"
@@ -20,7 +22,7 @@ enum AppConst {
         "wq7x_run": "803c197d71654866a576daa7ef7ce1ac17ac93a5d4b7a68ecbb16250d5e2792e",
         "wq7x_kprobe": "343771e9a7429ce899b42a13d004155a143fc460fdcccaeffcfca0a144013b82",
         "buffter_payload.sh": "d16fbee12664b61578556a638b6a4c6c1060613051e412d0e1ce6ae4091883b3",
-        "session.sh": "a4749a81a48e0cec8d22210b470a737d890257aac55066e95b1b6f180911e221",
+        "session.sh": "6983412819fbe172bac2ee8a4b522745f10d9de3b2c6a73bd75d1b3292bec495",
         "singularity_magisk.sh": "9be9239aca86544bbd06ff7311e07ea201045ac05cf47e5a2651473dd95db379",
         "guard.sh": "a1987bfb408706e4b4480dfcc178362109af05e704adad0d60e98614a7cac98f",
         "librootbeer_su.so": "cbf45960c2087c48b8e612e9bdec15fef161efa536d42be0eb57f1f0ab9dc04c",
@@ -90,6 +92,23 @@ func tailText(_ text: String, _ count: Int) -> String {
 
 func deviceFileName(_ asset: String) -> String {
     asset == "buffter_payload.sh" ? "cranberry_payload.sh" : asset
+}
+
+// ------------------------------------------------------------------ версии для автообновления APK
+func parseVer(_ s: String) -> [Int] {
+    var nums = regexMatches("\\d+", s).prefix(4).compactMap { Int($0[0]) }
+    while nums.count > 1 && nums.last == 0 { nums.removeLast() }
+    return nums
+}
+
+func verLess(_ a: [Int], _ b: [Int]) -> Bool {
+    let n = max(a.count, b.count)
+    for i in 0..<n {
+        let x = i < a.count ? a[i] : 0
+        let y = i < b.count ? b[i] : 0
+        if x != y { return x < y }
+    }
+    return false
 }
 
 // ------------------------------------------------------------------ KASLR WARNING

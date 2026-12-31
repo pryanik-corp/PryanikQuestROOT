@@ -32,6 +32,8 @@ final class QuestModel: ObservableObject {
     private let queue = DispatchQueue(label: "com.pryanik.questroot.io")
     private let pairingBrowser = AdbServiceBrowser(type: AdbServiceBrowser.pairingType)
     private let connectBrowser = AdbServiceBrowser(type: AdbServiceBrowser.connectType)
+    private var appUpdateRunning = false
+    private var lastAppUpdateAttempt: (tag: String, at: Date)? = nil
 
     init() {
         pairingBrowser.onChange = { [weak self] list in
@@ -236,6 +238,8 @@ final class QuestModel: ObservableObject {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                             self?.startRoot()
                         }
+                    } else {
+                        self.maybeUpdateApp()
                     }
                 }
             } catch {
@@ -269,6 +273,8 @@ final class QuestModel: ObservableObject {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                         self?.startRoot()
                     }
+                } else {
+                    self.maybeUpdateApp()
                 }
             }
         } catch {
@@ -337,6 +343,117 @@ final class QuestModel: ObservableObject {
                 }
                 if let ni = newInfo { self.info = ni }
                 self.busy = false
+            }
+        }
+    }
+
+    // MARK: - автоустановка/обновление APK PryanikQuestROOT на шлеме
+
+    private struct ReleaseApk {
+        let tag: String
+        let version: [Int]
+        let url: URL
+    }
+
+    private func httpData(_ url: URL, timeout: TimeInterval = 60, acceptJSON: Bool = false) -> Data? {
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.setValue("PryanikQuestROOT-iOS", forHTTPHeaderField: "User-Agent")
+        if acceptJSON {
+            req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        }
+        let sem = DispatchSemaphore(value: 0)
+        var result: Data?
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            result = data
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + timeout + 5)
+        return result
+    }
+
+    private func fetchLatestReleaseApk() -> ReleaseApk? {
+        guard let api = URL(string: "https://api.github.com/repos/\(AppConst.repo)/releases/latest"),
+              let data = httpData(api, timeout: 20, acceptJSON: true),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = obj["tag_name"] as? String,
+              let assets = obj["assets"] as? [[String: Any]] else {
+            return nil
+        }
+        for a in assets {
+            guard let name = a["name"] as? String, name.lowercased().hasSuffix(".apk"),
+                  let s = a["browser_download_url"] as? String,
+                  let url = URL(string: s) else { continue }
+            return ReleaseApk(tag: tag, version: parseVer(tag), url: url)
+        }
+        return nil
+    }
+
+    /// Проверяет установленный на шлеме APK и при необходимости ставит свежий из GitHub-релиза.
+    func maybeUpdateApp() {
+        guard !appUpdateRunning, connected, client != nil else { return }
+        appUpdateRunning = true
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            defer { DispatchQueue.main.async { self.appUpdateRunning = false } }
+            guard let c = self.client, self.connected else { return }
+
+            var installed = ""
+            if let r = try? c.shell("dumpsys package \(AppConst.appPkg) 2>/dev/null | grep -m1 versionName | cut -d= -f2", timeout: 15) {
+                installed = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            guard let rel = self.fetchLatestReleaseApk() else {
+                DispatchQueue.main.async {
+                    self.appendLog("[UI] Не удалось проверить обновление PryanikQuestROOT.apk на GitHub.")
+                }
+                return
+            }
+            if !installed.isEmpty && !verLess(parseVer(installed), rel.version) {
+                return
+            }
+            if let last = self.lastAppUpdateAttempt, last.tag == rel.tag,
+               Date().timeIntervalSince(last.at) < 120 {
+                return
+            }
+            self.lastAppUpdateAttempt = (rel.tag, Date())
+            let was = installed.isEmpty ? "не установлено" : "v\(installed)"
+            DispatchQueue.main.async {
+                self.appendLog("[UI] PryanikQuestROOT на шлеме: \(was) — качаю \(rel.tag) с GitHub…")
+            }
+            guard let apk = self.httpData(rel.url, timeout: 120), apk.count > 100_000 else {
+                DispatchQueue.main.async {
+                    self.appendLog("[UI] Не удалось скачать APK \(rel.tag) с GitHub.")
+                }
+                return
+            }
+            DispatchQueue.main.async {
+                self.appendLog("[UI] Скачано: PryanikQuestROOT-\(rel.tag).apk (\(apk.count) байт). Устанавливаю…")
+            }
+            do {
+                let remote = "/data/local/tmp/PryanikQuestROOT.apk"
+                try c.pushData(apk, remotePath: remote)
+                let r = try c.shell("pm install -r \(remote)", timeout: 180)
+                let out = (r.stdout + "\n" + r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+                let tail = out.components(separatedBy: "\n")
+                    .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    .suffix(2).joined(separator: " | ")
+                DispatchQueue.main.async {
+                    self.appendLog("[UI] Установка: \(tail.isEmpty ? "нет ответа" : tail)")
+                }
+                if out.contains("Success") {
+                    _ = try? c.shell("pm grant \(AppConst.appPkg) android.permission.WRITE_SECURE_SETTINGS", timeout: 20)
+                    _ = try? c.shell("rm -f \(remote)", timeout: 15)
+                    DispatchQueue.main.async {
+                        self.appendLog("[UI] PryanikQuestROOT \(rel.tag) установлен на шлем; WRITE_SECURE_SETTINGS выдан.")
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        self.appendLog("[UI] APK не установлен: \(tail)")
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.appendLog("[UI] Автообновление приложения не удалось: \(error.localizedDescription)")
+                }
             }
         }
     }
