@@ -5,7 +5,7 @@
 данные устройства (модель, ядро, сборка, boot id, батарея, SELinux, root, Wi-Fi ADB)
 и позволяет запустить root по USB или Wi-Fi с живым логом.
 
-Запуск:  python winapp/quest_ui.py   (или quest_ui.bat), либо собранный PryanikQuestROOT-1.0.2.exe.
+Запуск:  python winapp/quest_ui.py   (или quest_ui.bat), либо собранный PryanikQuestROOT-1.0.3.exe.
 Нужны:   Python 3.9+, tkinter, Pillow, adb в PATH (для exe всё уже внутри).
 """
 import json
@@ -18,13 +18,14 @@ import sys
 import threading
 import time
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 import tkinter as tk
 from tkinter import font as tkfont
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageTk
 
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 # В собранном PyInstaller .exe ресурсы лежат в _MEIPASS, а exe — в BASE_DIR.
 if getattr(sys, "frozen", False):
@@ -66,7 +67,7 @@ CYAN_RGB = (34, 211, 238)
 GREEN_RGB = (52, 211, 153)
 AMBER_RGB = (251, 191, 36)
 
-WIN_W, WIN_H = 960, 520
+WIN_W, WIN_H = 960, 564
 HERO_W, HERO_H = 330, 273
 
 DEVICE_BUILD = "4183210031400610"
@@ -75,6 +76,7 @@ DEVICE_KERNEL = "5.10.252-ge3ce31dc3774"
 REPO = "pryanik-corp/PryanikQuestROOT"
 APP_PKG = "com.pryanik.questroot"
 LATEST_API = "https://api.github.com/repos/%s/releases/latest" % REPO
+RELEASES_PAGE = "https://github.com/%s/releases/latest" % REPO
 
 
 def parse_ver(s):
@@ -85,7 +87,7 @@ def parse_ver(s):
 
 
 def fetch_latest_release():
-    """Возвращает (tag, version_tuple, apk_url) последнего релиза GitHub."""
+    """Возвращает (tag, version_tuple, assets, html_url) последнего релиза GitHub."""
     try:
         req = urllib.request.Request(LATEST_API, headers={
             "User-Agent": "PryanikQuestROOT-UI",
@@ -94,14 +96,27 @@ def fetch_latest_release():
         with urllib.request.urlopen(req, timeout=10) as r:
             data = json.loads(r.read().decode("utf-8"))
     except Exception:
-        return None, (), None
+        return None, (), {}, None
     tag = (data.get("tag_name") or "").strip()
-    url = None
+    assets = {}
     for a in data.get("assets") or []:
-        if (a.get("name") or "").lower().endswith(".apk"):
-            url = a.get("browser_download_url")
-            break
-    return tag, parse_ver(tag), url
+        name = (a.get("name") or "").strip()
+        url = a.get("browser_download_url")
+        if name and url:
+            assets[name] = url
+    html = data.get("html_url") or RELEASES_PAGE
+    return tag, parse_ver(tag), assets, html
+
+
+def pick_asset(assets, suffix, contains=""):
+    """Выбирает файл релиза по расширению (и подстроке в имени)."""
+    suffix = suffix.lower()
+    contains = contains.lower()
+    for name, url in (assets or {}).items():
+        ln = name.lower()
+        if ln.endswith(suffix) and contains in ln:
+            return name, url
+    return None, None
 
 
 def download_file(url, dest):
@@ -183,19 +198,25 @@ class RButton(tk.Canvas):
         self.command = command
         self.enabled = True
         self._hovered = False
-        self._bw, self._bh = w, h
+        self._bw, self._bh, self._br = w, h, r
         self._fg = fg
-        self._imgs = {
-            "normal": rounded_photo(w, h, r, color, outline=(255, 255, 255, 46), ow=1),
-            "hover": rounded_photo(w, h, r, hover, outline=(255, 255, 255, 80), ow=1),
-            "dis": rounded_photo(w, h, r, "#1c2a42", outline="#2a3d5c", ow=1),
-        }
+        self._color = color
+        self._hover = hover
+        self._imgs = self._make_imgs(color, hover)
         self._img_item = self.create_image(0, 0, anchor="nw", image=self._imgs["normal"])
         self._txt_item = self.create_text(w // 2, h // 2, text=text, font=font, fill=fg)
         self.bind("<Enter>", self._on_enter)
         self.bind("<Leave>", self._on_leave)
         self.bind("<Button-1>", self._on_click)
         self.configure(cursor="hand2")
+
+    def _make_imgs(self, color, hover):
+        w, h, r = self._bw, self._bh, self._br
+        return {
+            "normal": rounded_photo(w, h, r, color, outline=(255, 255, 255, 46), ow=1),
+            "hover": rounded_photo(w, h, r, hover, outline=(255, 255, 255, 80), ow=1),
+            "dis": rounded_photo(w, h, r, "#1c2a42", outline="#2a3d5c", ow=1),
+        }
 
     def _paint(self):
         if not self.enabled:
@@ -220,6 +241,18 @@ class RButton(tk.Canvas):
     def set_enabled(self, en):
         self.enabled = bool(en)
         self.configure(cursor="hand2" if en else "arrow")
+        self._paint()
+
+    def set_text(self, text):
+        if self.itemcget(self._txt_item, "text") != text:
+            self.itemconfigure(self._txt_item, text=text)
+
+    def set_style(self, color, hover, fg):
+        self._fg = fg
+        if color != self._color or hover != self._hover:
+            self._color = color
+            self._hover = hover
+            self._imgs = self._make_imgs(color, hover)
         self._paint()
 
 
@@ -263,10 +296,17 @@ class QuestApp:
         self._rel_tag = None
         self._rel_ver = ()
         self._rel_url = None
+        self._rel_assets = {}
+        self._rel_html = None
         self._rel_at = 0.0
         self._rel_loading = False
         self._installing = False
         self._last_install = None
+        self._ota_busy = False
+        self._upd_checking = False
+        self._upd_prompted = None
+        self._upd_dialog = None
+        self._upd_downloading = False
 
         self._build_ui()
         self._load_hero()
@@ -274,6 +314,7 @@ class QuestApp:
         threading.Thread(target=self._poll_loop, daemon=True).start()
         self.root.after(80, self._drain)
         self.root.after(300, self._pulse_tick)
+        self.root.after(1500, lambda: self._check_app_update(False))
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
         if shot_path:
@@ -282,9 +323,9 @@ class QuestApp:
     # ---------------------------------------------------------- построение UI
     def _build_ui(self):
         # -------- левая карточка: передняя часть шлема + статус
-        self.left = tk.Canvas(self.root, width=360, height=480, bg=BG, highlightthickness=0)
+        self.left = tk.Canvas(self.root, width=360, height=524, bg=BG, highlightthickness=0)
         self.left.place(x=20, y=20)
-        self.left_bg = rounded_photo(360, 480, 22, CARD, outline=CARD_EDGE, ow=1)
+        self.left_bg = rounded_photo(360, 524, 22, CARD, outline=CARD_EDGE, ow=1)
         self.left.create_image(0, 0, anchor="nw", image=self.left_bg)
 
         self.hero_item = self.left.create_image(180, 156, anchor="center")
@@ -299,12 +340,12 @@ class QuestApp:
         self.dev_sub = self.left.create_text(180, 384, text="Подключите шлем по USB",
                                              font=self.f_small, fill=MUTED)
 
-        self.left.create_line(44, 402, 316, 402, fill=LINE)
-        self.left.create_text(180, 420, text="Root рантаймовый — разделы не изменяются.",
+        self.left.create_line(44, 424, 316, 424, fill=LINE)
+        self.left.create_text(180, 446, text="Root рантаймовый — разделы не изменяются.",
                               font=self.f_small, fill=DIM)
-        self.left.create_text(180, 440, text="После перезагрузки шлема root пропадёт.",
+        self.left.create_text(180, 468, text="После перезагрузки шлема root пропадёт.",
                               font=self.f_small, fill=DIM)
-        self.left.create_text(180, 464, text="Проба KASLR  →  эксплойт  →  Magisk",
+        self.left.create_text(180, 500, text="Проба KASLR  →  эксплойт  →  Magisk",
                               font=self.f_h2, fill=LINE)
 
         # -------- правая часть: заголовок
@@ -333,16 +374,17 @@ class QuestApp:
             ("batt", "Батарея"),
             ("selinux", "SELinux"),
             ("root", "Root"),
+            ("ota", "Обновления ОС"),
             ("wifi", "Wi-Fi ADB"),
             ("app", "Приложение"),
         ]
         self.row_items = {}
-        y = 38
+        y = 36
         for key, label in rows:
             self.info.create_text(22, y, anchor="w", text=label, font=self.f_lbl, fill=MUTED)
             it = self.info.create_text(160, y, anchor="w", text="—", font=self.f_val, fill=DIM)
             self.row_items[key] = it
-            y += 21
+            y += 20
 
         # -------- кнопки
         self.buttons = tk.Canvas(self.root, width=550, height=42, bg=BG, highlightthickness=0)
@@ -362,9 +404,21 @@ class QuestApp:
         self.btn_usb.set_enabled(False)
         self.btn_wifi.set_enabled(False)
 
+        self.buttons2 = tk.Canvas(self.root, width=550, height=42, bg=BG, highlightthickness=0)
+        self.buttons2.place(x=392, y=366)
+        self.btn_ota = RButton(self.buttons2, "Заблокировать обновление", self._on_ota_click,
+                               w=269, h=42, color=AMBER, hover="#fde68a", fg="#2b1e00",
+                               font=self.f_btn)
+        self.btn_ota.place(x=0, y=0)
+        self.btn_upd = RButton(self.buttons2, "Проверить обновления", lambda: self._check_app_update(True),
+                               w=269, h=42, color="#24344f", hover="#31456a", fg="#dbe6f7",
+                               font=self.f_btn)
+        self.btn_upd.place(x=281, y=0)
+        self.btn_ota.set_enabled(False)
+
         # -------- лог
         self.logc = tk.Canvas(self.root, width=550, height=130, bg=BG, highlightthickness=0)
-        self.logc.place(x=392, y=366)
+        self.logc.place(x=392, y=416)
         self.logc_bg = rounded_photo(550, 130, 20, CARD, outline=CARD_EDGE, ow=1)
         self.logc.create_image(0, 0, anchor="nw", image=self.logc_bg)
         self.logc.create_text(20, 10, anchor="nw", text="Лог", font=self.f_h2, fill=MUTED)
@@ -474,6 +528,9 @@ class QuestApp:
             "echo SU=$(timeout 5 su -c id 2>/dev/null | head -n 1)",
             "echo WLAN=$(ip -f inet addr show wlan0 2>/dev/null | awk '/inet / {print $2}')",
             "echo QROOT_VER=$(dumpsys package com.pryanik.questroot 2>/dev/null | grep -m1 versionName | cut -d= -f2)",
+            "echo OTA_DISABLE=$(getprop persist.debug.oculus.disableota 2>/dev/null)",
+            "echo OTA_ACTIVE=$(getprop persist.debug.oculus.disable_active_ota_override 2>/dev/null)",
+            "echo OTA_PKG=$(pm list packages -d 2>/dev/null | grep com.oculus.updater | head -n 1)",
         ])
         info_out = run_adb(["-s", serial, "shell", cmd], timeout=10)
         info = {}
@@ -500,6 +557,12 @@ class QuestApp:
                     self._append_log(payload)
                 elif kind == "task_done":
                     self._on_task_done(payload)
+                elif kind == "ota_done":
+                    self._on_ota_done(payload)
+                elif kind == "update_check":
+                    self._on_update_check(*payload)
+                elif kind == "info":
+                    self._show_info_dialog(*payload)
         except queue.Empty:
             pass
         self.root.after(80, self._drain)
@@ -589,8 +652,14 @@ class QuestApp:
             self._show_app_row(qv)
             self._maybe_update_app(serial, qv)
 
-            self.btn_usb.set_enabled(not self.busy)
-            self.btn_wifi.set_enabled(not self.busy)
+            ota_blocked = self._ota_is_blocked(info)
+            self._set_row("ota", "заблокированы" if ota_blocked else "включены",
+                          GREEN if ota_blocked else AMBER)
+            self._update_ota_button(True, ota_blocked)
+
+            can_root = not self.busy and not self._ota_busy
+            self.btn_usb.set_enabled(can_root)
+            self.btn_wifi.set_enabled(can_root)
 
         elif status == "unauthorized":
             self._set_offline(
@@ -613,10 +682,11 @@ class QuestApp:
         self.left.itemconfigure(self.hero_item, image=self.dim_photo)
         self.left.itemconfigure(self.dev_title, text="Шлем не подключён", fill=TEXT)
         self.left.itemconfigure(self.dev_sub, text=subtitle, fill=MUTED)
-        for key in ("model", "kernel", "build", "boot", "batt", "selinux", "root", "wifi", "app"):
+        for key in ("model", "kernel", "build", "boot", "batt", "selinux", "root", "ota", "wifi", "app"):
             self._set_row(key, "—", DIM)
         self.btn_usb.set_enabled(False)
         self.btn_wifi.set_enabled(False)
+        self._update_ota_button(False, False)
 
     def _pulse_tick(self):
         if self.pulse_frames and self.state.get("status") == "device":
@@ -643,12 +713,16 @@ class QuestApp:
         self._rel_loading = True
 
         def work():
-            tag, vt, url = fetch_latest_release()
+            tag, vt, assets, html = fetch_latest_release()
             self._rel_loading = False
             self._rel_at = time.time()
-            if tag and url:
+            if tag and assets:
                 changed = tag != self._rel_tag
-                self._rel_tag, self._rel_ver, self._rel_url = tag, vt, url
+                self._rel_tag, self._rel_ver, self._rel_assets = tag, vt, assets
+                self._rel_html = html
+                _, apk_url = pick_asset(assets, ".apk")
+                if apk_url:
+                    self._rel_url = apk_url
                 if changed:
                     self.q.put(("log", "[UI] GitHub: последний релиз %s" % tag))
 
@@ -701,6 +775,275 @@ class QuestApp:
             self._installing = False
             self.refresh_evt.set()
 
+    # ---------------------------------------------------------- блокировка обновлений ОС
+    @staticmethod
+    def _ota_is_blocked(info):
+        dis = (info.get("OTA_DISABLE") or "").strip()
+        act = (info.get("OTA_ACTIVE") or "").strip().lower()
+        pkg = (info.get("OTA_PKG") or "").strip()
+        return dis == "1" or act == "true" or "com.oculus.updater" in pkg
+
+    def _update_ota_button(self, connected, blocked):
+        if connected and blocked:
+            self.btn_ota.set_text("Вернуть обновление ОС")
+            self.btn_ota.set_style("#24344f", "#31456a", "#dbe6f7")
+        else:
+            self.btn_ota.set_text("Заблокировать обновление")
+            self.btn_ota.set_style(AMBER, "#fde68a", "#2b1e00")
+        self.btn_ota.set_enabled(bool(connected) and not self.busy and not self._ota_busy)
+
+    def _on_ota_click(self):
+        if self.busy or self._ota_busy:
+            return
+        if self.state.get("status") != "device":
+            self._append_log("[UI] Шлем не подключён — блокировка обновлений недоступна.")
+            return
+        serial = self.state.get("serial")
+        blocked = self._ota_is_blocked(self.state.get("info") or {})
+        self._ota_busy = True
+        self.btn_ota.set_enabled(False)
+        self.btn_usb.set_enabled(False)
+        self.btn_wifi.set_enabled(False)
+        self._append_log("=" * 66)
+        self._append_log("[UI] Возвращаю обновления ОС…" if blocked else "[UI] Блокирую обновления ОС…")
+        threading.Thread(target=self._ota_bg, args=(serial, blocked), daemon=True).start()
+
+    def _ota_bg(self, serial, blocked):
+        def sh(cmd, timeout=20):
+            return run_adb(["-s", serial, "shell", cmd], timeout=timeout)
+
+        def prop(name):
+            return sh("getprop " + name, 10).strip()
+
+        def emit(text):
+            self.q.put(("log", text))
+
+        rc = 1
+        try:
+            if not blocked:
+                dis = prop("persist.debug.oculus.disableota")
+                act = prop("persist.debug.oculus.disable_active_ota_override")
+                if dis == "1" and act.lower() == "true":
+                    emit("[UI] Обновления ОС уже заблокированы.")
+                    rc = 0
+                else:
+                    out = sh("pm disable-user --user 0 com.oculus.updater")
+                    for ln in out.splitlines():
+                        if ln.strip():
+                            emit("    " + ln.strip())
+                    if "new state: disabled" in out:
+                        emit("[UI] Обновления ОС заблокированы (com.oculus.updater отключён).")
+                        rc = 0
+                    else:
+                        if "protected package" in out:
+                            emit("[!] com.oculus.updater защищён (прошивка v83+) — пробую через root…")
+                        su = sh("su -c 'setprop persist.debug.oculus.disableota 1; setprop persist.debug.oculus.disable_active_ota_override true'")
+                        for ln in su.splitlines():
+                            if ln.strip():
+                                emit("    " + ln.strip())
+                        d2 = prop("persist.debug.oculus.disableota")
+                        a2 = prop("persist.debug.oculus.disable_active_ota_override")
+                        if d2 == "1" and a2.lower() == "true":
+                            emit("[UI] Обновления ОС заблокированы (persist.debug.oculus.*).")
+                            rc = 0
+                        else:
+                            emit("[ОШИБКА] Не удалось заблокировать обновления: нужен root (PryanikQuestROOT).")
+                            emit("    persist.debug.oculus.disableota = %s" % (d2 or "(не задано)"))
+                            emit("    persist.debug.oculus.disable_active_ota_override = %s" % (a2 or "(не задано)"))
+            else:
+                dis = prop("persist.debug.oculus.disableota")
+                act = prop("persist.debug.oculus.disable_active_ota_override")
+                if dis == "1" or act.lower() == "true":
+                    su = sh("su -c 'setprop persist.debug.oculus.disableota 0; setprop persist.debug.oculus.disable_active_ota_override false'")
+                    for ln in su.splitlines():
+                        if ln.strip():
+                            emit("    " + ln.strip())
+                    d2 = prop("persist.debug.oculus.disableota")
+                    a2 = prop("persist.debug.oculus.disable_active_ota_override")
+                    if d2 == "1" or a2.lower() == "true":
+                        emit("[ОШИБКА] Не удалось сбросить persist.debug.oculus.* — нужен root (su).")
+                        rc = 1
+                    else:
+                        rc = 0
+                else:
+                    rc = 0
+                if rc == 0:
+                    out = sh("pm enable --user 0 com.oculus.updater")
+                    for ln in out.splitlines():
+                        if ln.strip():
+                            emit("    " + ln.strip())
+                    emit("[UI] Обновления ОС снова разрешены.")
+        except Exception as e:  # noqa
+            emit("[ОШИБКА] %s" % e)
+            rc = 1
+        self.q.put(("ota_done", rc))
+
+    def _on_ota_done(self, rc):
+        self._ota_busy = False
+        self._append_log("=" * 66)
+        self._append_log("[UI] Операция с обновлениями ОС завершена." if rc == 0
+                         else "[UI] Операция с обновлениями ОС завершилась ошибкой.")
+        connected = self.state.get("status") == "device"
+        self._update_ota_button(connected, self._ota_is_blocked(self.state.get("info") or {}))
+        self.btn_usb.set_enabled(connected and not self.busy)
+        self.btn_wifi.set_enabled(connected and not self.busy)
+        self.refresh_evt.set()
+
+    # ---------------------------------------------------------- проверка обновлений приложения
+    def _check_app_update(self, manual=False):
+        if self._upd_checking:
+            return
+        self._upd_checking = True
+        if manual:
+            self._append_log("[UI] Проверяю обновления на GitHub…")
+
+        def work():
+            tag, vt, assets, html = fetch_latest_release()
+            self._upd_checking = False
+            self._rel_at = time.time()
+            if tag and assets:
+                self._rel_tag, self._rel_ver, self._rel_assets = tag, vt, assets
+                self._rel_html = html
+                _, apk_url = pick_asset(assets, ".apk")
+                if apk_url:
+                    self._rel_url = apk_url
+            self.q.put(("update_check", (manual, tag, vt, assets, html)))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_update_check(self, manual, tag, vt, assets, html):
+        if not tag:
+            self._append_log("[UI] Не удалось проверить обновления (GitHub недоступен).")
+            if manual:
+                self._show_info_dialog("Обновление", "Не удалось проверить обновления.\nПроверьте подключение к интернету.")
+            return
+        if parse_ver(APP_VERSION) < vt:
+            if manual or self._upd_prompted != tag:
+                self._upd_prompted = tag
+                self._show_update_dialog(tag, assets, html)
+        else:
+            if manual:
+                self._append_log("[UI] Установлена последняя версия: v%s" % APP_VERSION)
+                self._show_info_dialog("Обновление", "У вас установлена последняя версия: v%s." % APP_VERSION)
+
+    def _center_dialog(self, dlg, w, h):
+        self.root.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - w) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - h) // 2
+        dlg.geometry("%dx%d+%d+%d" % (w, h, x, y))
+
+    def _show_update_dialog(self, tag, assets, html):
+        if self._upd_dialog is not None:
+            try:
+                self._upd_dialog.destroy()
+            except Exception:
+                pass
+        asset_name, asset_url = pick_asset(assets, ".exe") if os.name == "nt" else (None, None)
+        dlg = tk.Toplevel(self.root)
+        self._upd_dialog = dlg
+        dlg.title("Обновление PryanikQuestROOT")
+        dlg.configure(bg=CARD)
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.grab_set()
+        w, h = 430, 210
+        self._center_dialog(dlg, w, h)
+
+        tk.Label(dlg, text="Доступна версия %s" % tag, bg=CARD, fg=TEXT,
+                 font=self.f_h2).pack(anchor="w", padx=24, pady=(22, 4))
+        tk.Label(dlg, text="У вас установлена v%s. Скачать новую версию?" % APP_VERSION,
+                 bg=CARD, fg=MUTED, font=self.f_small).pack(anchor="w", padx=24)
+        tk.Label(dlg, text="Файл: %s" % (asset_name or "откроется страница релиза GitHub"),
+                 bg=CARD, fg=DIM, font=self.f_small).pack(anchor="w", padx=24, pady=(8, 0))
+
+        btns = tk.Frame(dlg, bg=CARD)
+        btns.pack(fill="x", padx=24, pady=22)
+
+        def cancel(_e=None):
+            try:
+                dlg.grab_release()
+            except Exception:
+                pass
+            dlg.destroy()
+            if self._upd_dialog is dlg:
+                self._upd_dialog = None
+
+        def download():
+            cancel()
+            self._start_update_download(tag, asset_name, asset_url, html)
+
+        b_cancel = RButton(btns, "Отмена", cancel, w=150, h=44, color="#24344f", hover="#31456a",
+                           fg="#dbe6f7", bg=CARD, font=self.f_btn)
+        b_cancel.pack(side="left", padx=(0, 12))
+        b_go = RButton(btns, "Загрузить", download, w=170, h=44, color=CYAN, hover="#67e8f9",
+                       fg="#04202a", bg=CARD, font=self.f_btn)
+        b_go.pack(side="left")
+        dlg.protocol("WM_DELETE_WINDOW", cancel)
+        dlg.bind("<Escape>", cancel)
+
+    def _show_info_dialog(self, title, message):
+        dlg = tk.Toplevel(self.root)
+        dlg.title(title)
+        dlg.configure(bg=CARD)
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.grab_set()
+        w, h = 430, 170
+        self._center_dialog(dlg, w, h)
+        tk.Label(dlg, text=title, bg=CARD, fg=TEXT, font=self.f_h2).pack(anchor="w", padx=24, pady=(22, 6))
+        tk.Label(dlg, text=message, bg=CARD, fg=MUTED, font=self.f_small, justify="left",
+                 wraplength=380).pack(anchor="w", padx=24)
+
+        def ok(_e=None):
+            try:
+                dlg.grab_release()
+            except Exception:
+                pass
+            dlg.destroy()
+
+        btns = tk.Frame(dlg, bg=CARD)
+        btns.pack(fill="x", padx=24, pady=20)
+        b = RButton(btns, "ОК", ok, w=150, h=44, color=CYAN, hover="#67e8f9", fg="#04202a",
+                    bg=CARD, font=self.f_btn)
+        b.pack(side="left")
+        dlg.protocol("WM_DELETE_WINDOW", ok)
+        dlg.bind("<Escape>", ok)
+        dlg.bind("<Return>", ok)
+
+    def _start_update_download(self, tag, asset_name, asset_url, html):
+        if self._upd_downloading:
+            return
+        if not asset_url:
+            self._append_log("[UI] Файл для Windows не найден в релизе — открываю страницу GitHub…")
+            try:
+                webbrowser.open(html or RELEASES_PAGE)
+            except Exception:
+                pass
+            return
+        self._upd_downloading = True
+        self._append_log("[UI] Скачиваю %s (%s)…" % (asset_name, tag))
+
+        def work():
+            try:
+                dl_dir = Path.home() / "Downloads"
+                if not dl_dir.is_dir():
+                    dl_dir = CACHE_DIR
+                dl_dir.mkdir(parents=True, exist_ok=True)
+                dst = dl_dir / asset_name
+                tmp = dst.with_name(dst.name + ".part")
+                download_file(asset_url, tmp)
+                os.replace(tmp, dst)
+                size = dst.stat().st_size
+                self.q.put(("log", "[UI] Скачано: %s (%d байт). Запустите этот файл, чтобы обновиться." % (dst, size)))
+                self.q.put(("info", ("Обновление", "Файл скачан:\n%s\n\nЗапустите его, чтобы обновиться." % dst)))
+            except Exception as e:  # noqa
+                self.q.put(("log", "[UI] Не удалось скачать обновление: %s" % e))
+                self.q.put(("info", ("Обновление", "Не удалось скачать обновление:\n%s" % e)))
+            finally:
+                self._upd_downloading = False
+
+        threading.Thread(target=work, daemon=True).start()
+
     # ---------------------------------------------------------- лог
     def _append_log(self, text):
         self.log.configure(state="normal")
@@ -728,7 +1071,7 @@ class QuestApp:
         self.refresh_evt.set()
 
     def _ask_root(self, mode):
-        if self.busy:
+        if self.busy or self._ota_busy:
             return
         if self.state.get("status") != "device":
             self._append_log("[UI] Шлем не подключён — root не запускаю.")
@@ -790,7 +1133,7 @@ class QuestApp:
         return None
 
     def _start_root(self, mode, ip=None):
-        if self.busy:
+        if self.busy or self._ota_busy:
             return
         script = self._find_root_script()
         if script is None:

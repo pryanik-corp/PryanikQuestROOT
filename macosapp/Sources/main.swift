@@ -11,13 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.model = model
 
         let hosting = NSHostingView(rootView: ContentView(model: model))
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 520),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 564),
                            styleMask: [.titled, .closable, .miniaturizable],
                            backing: .buffered, defer: false)
         win.title = "PryanikQuestROOT v\(AppConst.version) — Meta Quest 3S"
         win.isReleasedWhenClosed = false
         win.contentView = hosting
-        win.setContentSize(NSSize(width: 960, height: 520))
+        win.setContentSize(NSSize(width: 960, height: 564))
         win.backgroundColor = NSColor(Palette.bg)
         win.center()
         win.makeKeyAndOrderFront(nil)

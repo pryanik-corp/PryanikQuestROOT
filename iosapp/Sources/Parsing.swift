@@ -2,9 +2,10 @@ import Foundation
 
 // ------------------------------------------------------------------ константы
 enum AppConst {
-    static let version = "1.0.2"
+    static let version = "1.0.3"
     static let repo = "pryanik-corp/PryanikQuestROOT"
     static let appPkg = "com.pryanik.questroot"
+    static let releasesPage = "https://github.com/pryanik-corp/PryanikQuestROOT/releases/latest"
     static let deviceName = "panther"
     static let deviceBuild = "4183210031400610"
     static let deviceKernel = "5.10.252-ge3ce31dc3774"

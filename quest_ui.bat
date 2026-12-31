@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul
 cd /d "%~dp0"
 title PryanikQuestROOT - UI
@@ -17,6 +17,6 @@ if not "%RC%"=="0" pause
 exit /b %RC%
 
 :NOPY
-echo Python не найден. Установите Python 3 с python.org или используйте PryanikQuestROOT-1.0.2.exe из релиза.
+echo Python не найден. Установите Python 3 с python.org или используйте PryanikQuestROOT-1.0.3.exe из релиза.
 pause
 exit /b 1

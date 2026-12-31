@@ -135,11 +135,11 @@ struct LeftCard: View {
     let pulse: Double
 
     var body: some View {
-        Canvas(w: 360, h: 480) {
+        Canvas(w: 360, h: 524) {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(Palette.card)
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Palette.cardEdge, lineWidth: 1))
-                .frame(width: 360, height: 480)
+                .frame(width: 360, height: 524)
             HeroView(connected: state.connected, glow: state.glowColor, factor: pulse)
                 .position(x: 180, y: 156)
             StatusPill(text: state.pillText, dot: state.pillDot, fill: state.pillFill, edge: state.pillEdge, fg: state.pillFG)
@@ -157,19 +157,19 @@ struct LeftCard: View {
             Rectangle()
                 .fill(Palette.line)
                 .frame(width: 272, height: 1)
-                .position(x: 180, y: 402)
+                .position(x: 180, y: 424)
             Text("Root рантаймовый — разделы не изменяются.")
                 .font(.system(size: 11))
                 .foregroundColor(Palette.dim)
-                .position(x: 180, y: 420)
+                .position(x: 180, y: 446)
             Text("После перезагрузки шлема root пропадёт.")
                 .font(.system(size: 11))
                 .foregroundColor(Palette.dim)
-                .position(x: 180, y: 440)
+                .position(x: 180, y: 468)
             Text("Проба KASLR  →  эксплойт  →  Magisk")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundColor(Palette.line)
-                .position(x: 180, y: 464)
+                .position(x: 180, y: 500)
         }
     }
 }
@@ -216,12 +216,12 @@ struct DeviceCard: View {
                         Text(row.0)
                             .font(.system(size: 11))
                             .foregroundColor(Palette.muted)
-                            .frame(width: 138, height: 21, alignment: .leading)
+                            .frame(width: 138, height: 20, alignment: .leading)
                         Text(row.1)
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(row.2)
                             .lineLimit(1)
-                            .frame(height: 21, alignment: .leading)
+                            .frame(height: 20, alignment: .leading)
                         Spacer(minLength: 0)
                     }
                 }
@@ -325,8 +325,8 @@ struct WifiDialog: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Canvas(w: 960, h: 520) {
-            Color.black.opacity(0.35).frame(width: 960, height: 520)
+        Canvas(w: 960, h: 564) {
+            Color.black.opacity(0.35).frame(width: 960, height: 564)
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(Palette.card)
@@ -361,10 +361,83 @@ struct WifiDialog: View {
                 .offset(x: 24, y: 112)
             }
             .frame(width: 400, height: 190, alignment: .topLeading)
-            .offset(x: 280, y: 165)
+            .offset(x: 280, y: 187)
         }
         .onAppear { focused = true }
         .onExitCommand { model.cancelWifiDialog() }
+    }
+}
+
+// ------------------------------------------------------------------ окно обновления
+struct UpdateDialog: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Canvas(w: 960, h: 564) {
+            Color.black.opacity(0.35).frame(width: 960, height: 564)
+            if case let .available(tag, _, _)? = model.updateDialog {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Palette.card)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.cardEdge, lineWidth: 1))
+                        .frame(width: 430, height: 200)
+                    Text("Доступно обновление")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Palette.text)
+                        .offset(x: 24, y: 22)
+                    Text("Версия \(tag) (у вас v\(AppConst.version))")
+                        .font(.system(size: 12))
+                        .foregroundColor(Palette.muted)
+                        .offset(x: 24, y: 50)
+                    Text(model.updateDownloading ? "Загрузка…" : "Скачать новую версию?")
+                        .font(.system(size: 12))
+                        .foregroundColor(Palette.muted)
+                        .offset(x: 24, y: 72)
+                    HStack(spacing: 12) {
+                        ActionButton(title: "Отмена", width: 150, height: 44, fontSize: 13,
+                                     color: Color(hex: "#24344f"), hover: Color(hex: "#31456a"),
+                                     fg: Color(hex: "#dbe6f7"), enabled: !model.updateDownloading) {
+                            model.dismissUpdateDialog()
+                        }
+                        ActionButton(title: "Загрузить", width: 170, height: 44, fontSize: 13,
+                                     color: Palette.cyan, hover: Color(hex: "#67e8f9"),
+                                     fg: Color(hex: "#04202a"), enabled: !model.updateDownloading) {
+                            model.downloadAppUpdate()
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .offset(x: 24, y: 120)
+                }
+                .frame(width: 430, height: 200, alignment: .topLeading)
+                .offset(x: 265, y: 182)
+            } else if case let .message(title, text)? = model.updateDialog {
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Palette.card)
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.cardEdge, lineWidth: 1))
+                        .frame(width: 430, height: 190)
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Palette.text)
+                        .offset(x: 24, y: 22)
+                    Text(text)
+                        .font(.system(size: 12))
+                        .foregroundColor(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 382, alignment: .leading)
+                        .offset(x: 24, y: 50)
+                    ActionButton(title: "ОК", width: 150, height: 44, fontSize: 13,
+                                 color: Palette.cyan, hover: Color(hex: "#67e8f9"),
+                                 fg: Color(hex: "#04202a")) {
+                        model.dismissUpdateDialog()
+                    }
+                    .offset(x: 24, y: 122)
+                }
+                .frame(width: 430, height: 190, alignment: .topLeading)
+                .offset(x: 265, y: 187)
+            }
+        }
+        .onExitCommand { model.dismissUpdateDialog() }
     }
 }
 
@@ -391,10 +464,11 @@ struct ContentView: View {
         let rows = deviceRows(connected: connected, rootActive: rootActive, modelName: modelName, kernel: kernel,
                               build: build, boot: boot, batt: batt, enf: enf, wlan: wlan, compatible: compatible)
         let canRoot = connected && !model.busy
+        let otaBlocked = model.otaBlocked
         let pulse = pulseFactors[model.pulseIndex % pulseFactors.count]
 
-        Canvas(w: 960, h: 520) {
-            Palette.bg.frame(width: 960, height: 520)
+        Canvas(w: 960, h: 564) {
+            Palette.bg.frame(width: 960, height: 564)
             LeftCard(state: left, pulse: pulse).offset(x: 20, y: 20)
             HeaderView().offset(x: 392, y: 14)
             DeviceCard(rows: rows).offset(x: 392, y: 78)
@@ -413,12 +487,30 @@ struct ContentView: View {
                 }
             }
             .offset(x: 392, y: 316)
-            LogCard(model: model).offset(x: 392, y: 366)
+            HStack(spacing: 12) {
+                ActionButton(title: otaBlocked ? "Вернуть обновление ОС" : "Заблокировать обновление",
+                             width: 269, color: otaBlocked ? Color(hex: "#24344f") : Palette.amber,
+                             hover: otaBlocked ? Color(hex: "#31456a") : Color(hex: "#fde68a"),
+                             fg: otaBlocked ? Color(hex: "#dbe6f7") : Color(hex: "#2b1e00"),
+                             enabled: connected && !model.busy) {
+                    model.toggleOTAUpdates()
+                }
+                ActionButton(title: "Проверить обновления", width: 269,
+                             color: Color(hex: "#24344f"), hover: Color(hex: "#31456a"),
+                             fg: Color(hex: "#dbe6f7"), enabled: true) {
+                    model.checkForAppUpdate(manual: true)
+                }
+            }
+            .offset(x: 392, y: 366)
+            LogCard(model: model).offset(x: 392, y: 416)
             if model.showWifiDialog {
                 WifiDialog(model: model)
             }
+            if model.updateDialog != nil {
+                UpdateDialog(model: model)
+            }
         }
-        .frame(width: 960, height: 520)
+        .frame(width: 960, height: 564)
         .background(Palette.bg)
         .preferredColorScheme(.dark)
     }
@@ -489,6 +581,8 @@ struct ContentView: View {
         var wifiColor = dim
         var appText = dash
         var appColor = dim
+        var otaText = dash
+        var otaColor = dim
 
         if connected {
             modelText = modelName == "panther" ? "Meta Quest 3S (panther)" : (modelName.isEmpty ? dash : modelName)
@@ -501,6 +595,8 @@ struct ContentView: View {
             selinuxColor = enf == "Permissive" ? Palette.green : Palette.text
             rootText = rootActive ? "активен" : "не получен"
             rootColor = rootActive ? Palette.green : Color(hex: "#93a5c4")
+            otaText = model.otaBlocked ? "заблокированы" : "включены"
+            otaColor = model.otaBlocked ? Palette.green : Palette.amber
 
             if !model.wifiSerial.isEmpty {
                 wifiText = model.wifiSerial
@@ -542,6 +638,7 @@ struct ContentView: View {
             ("Батарея", battText, connected ? Palette.text : dim),
             ("SELinux", selinuxText, selinuxColor),
             ("Root", rootText, rootColor),
+            ("Обновления ОС", otaText, otaColor),
             ("Wi-Fi ADB", wifiText, wifiColor),
             ("Приложение", appText, appColor),
         ]

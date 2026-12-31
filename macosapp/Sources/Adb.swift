@@ -139,6 +139,9 @@ func collectState(adbPath: String) -> QuestSnapshot {
         "echo SU=$(timeout 5 su -c id 2>/dev/null | head -n 1)",
         "echo WLAN=$(ip -f inet addr show wlan0 2>/dev/null | awk '/inet / {print $2}')",
         "echo QROOT_VER=$(dumpsys package \(AppConst.appPkg) 2>/dev/null | grep -m1 versionName | cut -d= -f2)",
+        "echo OTA_DISABLE=$(getprop persist.debug.oculus.disableota 2>/dev/null)",
+        "echo OTA_ACTIVE=$(getprop persist.debug.oculus.disable_active_ota_override 2>/dev/null)",
+        "echo OTA_PKG=$(pm list packages -d 2>/dev/null | grep com.oculus.updater | head -n 1)",
     ].joined(separator: "\n")
 
     let infoOut = Adb.run(adbPath, ["-s", serial, "shell", cmd], timeout: 10).output

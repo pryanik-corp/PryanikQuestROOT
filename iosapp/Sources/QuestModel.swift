@@ -4,6 +4,14 @@ import Combine
 import UIKit
 #endif
 
+struct UpdateAlert: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+    let isUpdate: Bool
+    let url: URL?
+}
+
 final class QuestModel: ObservableObject {
     // Прямое подключение (plain TCP, порт 5555).
     @Published var host: String = UserDefaults.standard.string(forKey: "pq_host") ?? "192.168.1.50"
@@ -27,6 +35,7 @@ final class QuestModel: ObservableObject {
     }
     @Published var info: [String: String] = [:]
     @Published var logs: [String] = []
+    @Published var updateAlert: UpdateAlert? = nil
 
     private var client: AdbClient?
     private let queue = DispatchQueue(label: "com.pryanik.questroot.io")
@@ -34,6 +43,16 @@ final class QuestModel: ObservableObject {
     private let connectBrowser = AdbServiceBrowser(type: AdbServiceBrowser.connectType)
     private var appUpdateRunning = false
     private var lastAppUpdateAttempt: (tag: String, at: Date)? = nil
+    private var updateCheckRunning = false
+    private var lastUpdatePromptTag: String? = nil
+
+    /// Обновления ОС шлема заблокированы (persist.debug.oculus.* или com.oculus.updater отключён).
+    var otaBlocked: Bool {
+        let dis = (info["OTA_DISABLE"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let act = (info["OTA_ACTIVE"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let pkg = info["OTA_PKG"] ?? ""
+        return dis == "1" || act == "true" || pkg.contains("com.oculus.updater")
+    }
 
     init() {
         pairingBrowser.onChange = { [weak self] list in
@@ -54,6 +73,11 @@ final class QuestModel: ObservableObject {
             pairingCode = String(code.filter { $0.isNumber }.prefix(6))
         }
         startDiscovery()
+
+        // Автопроверка обновлений приложения на GitHub (версия + ссылка на релиз).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.checkAppUpdate(manual: false)
+        }
 
         // Отладочный автозапуск подключения (аргумент запуска -pq_autoconnect 1).
         if UserDefaults.standard.bool(forKey: "pq_autoconnect") {
@@ -320,6 +344,99 @@ final class QuestModel: ObservableObject {
         }
     }
 
+    // MARK: - блокировка/возврат обновлений ОС шлема
+
+    func toggleOTAUpdates() {
+        guard !busy, connected, let c = client else {
+            appendLog("[UI] Шлем не подключён — блокировка обновлений недоступна.")
+            return
+        }
+        let blocked = otaBlocked
+        busy = true
+        appendLog(String(repeating: "=", count: 60))
+        appendLog(blocked ? "[UI] Возвращаю обновления ОС…" : "[UI] Блокирую обновления ОС…")
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            func sh(_ cmd: String, _ timeout: TimeInterval = 20) -> String {
+                (try? c.shell(cmd, timeout: timeout).stdout) ?? ""
+            }
+            func prop(_ name: String) -> String {
+                sh("getprop " + name, 10).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            func ui(_ s: String) { DispatchQueue.main.async { self.appendLog(s) } }
+            var rc = 1
+            if !blocked {
+                let dis = prop("persist.debug.oculus.disableota")
+                let act = prop("persist.debug.oculus.disable_active_ota_override")
+                if dis == "1" && act.lowercased() == "true" {
+                    ui("[UI] Обновления ОС уже заблокированы.")
+                    rc = 0
+                } else {
+                    let out = sh("pm disable-user --user 0 com.oculus.updater")
+                    for l in lines(out) where !l.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ui("    " + l.trimmingCharacters(in: .whitespaces))
+                    }
+                    if out.contains("new state: disabled") {
+                        ui("[UI] Обновления ОС заблокированы (com.oculus.updater отключён).")
+                        rc = 0
+                    } else {
+                        if out.contains("protected package") {
+                            ui("[!] com.oculus.updater защищён (прошивка v83+) — пробую через root…")
+                        }
+                        let su = sh("su -c 'setprop persist.debug.oculus.disableota 1; setprop persist.debug.oculus.disable_active_ota_override true'")
+                        for l in lines(su) where !l.trimmingCharacters(in: .whitespaces).isEmpty {
+                            ui("    " + l.trimmingCharacters(in: .whitespaces))
+                        }
+                        let d2 = prop("persist.debug.oculus.disableota")
+                        let a2 = prop("persist.debug.oculus.disable_active_ota_override")
+                        if d2 == "1" && a2.lowercased() == "true" {
+                            ui("[UI] Обновления ОС заблокированы (persist.debug.oculus.*).")
+                            rc = 0
+                        } else {
+                            ui("[ОШИБКА] Не удалось заблокировать обновления: нужен root (PryanikQuestROOT).")
+                            ui("    persist.debug.oculus.disableota = \(d2.isEmpty ? "(не задано)" : d2)")
+                            ui("    persist.debug.oculus.disable_active_ota_override = \(a2.isEmpty ? "(не задано)" : a2)")
+                        }
+                    }
+                }
+            } else {
+                let dis = prop("persist.debug.oculus.disableota")
+                let act = prop("persist.debug.oculus.disable_active_ota_override")
+                if dis == "1" || act.lowercased() == "true" {
+                    let su = sh("su -c 'setprop persist.debug.oculus.disableota 0; setprop persist.debug.oculus.disable_active_ota_override false'")
+                    for l in lines(su) where !l.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ui("    " + l.trimmingCharacters(in: .whitespaces))
+                    }
+                    let d2 = prop("persist.debug.oculus.disableota")
+                    let a2 = prop("persist.debug.oculus.disable_active_ota_override")
+                    if d2 == "1" || a2.lowercased() == "true" {
+                        ui("[ОШИБКА] Не удалось сбросить persist.debug.oculus.* — нужен root (su).")
+                        rc = 1
+                    } else {
+                        rc = 0
+                    }
+                } else {
+                    rc = 0
+                }
+                if rc == 0 {
+                    let out = sh("pm enable --user 0 com.oculus.updater")
+                    for l in lines(out) where !l.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ui("    " + l.trimmingCharacters(in: .whitespaces))
+                    }
+                    ui("[UI] Обновления ОС снова разрешены.")
+                }
+            }
+            let newInfo = try? self.collectInfo(c)
+            DispatchQueue.main.async {
+                if let ni = newInfo { self.info = ni }
+                self.appendLog(String(repeating: "=", count: 60))
+                self.appendLog(rc == 0 ? "[UI] Операция с обновлениями ОС завершена."
+                                       : "[UI] Операция с обновлениями ОС завершилась ошибкой.")
+                self.busy = false
+            }
+        }
+    }
+
     // MARK: - root
 
     func startRoot() {
@@ -353,6 +470,7 @@ final class QuestModel: ObservableObject {
         let tag: String
         let version: [Int]
         let url: URL
+        let html: URL
     }
 
     private func httpData(_ url: URL, timeout: TimeInterval = 60, acceptJSON: Bool = false) -> Data? {
@@ -379,13 +497,60 @@ final class QuestModel: ObservableObject {
               let assets = obj["assets"] as? [[String: Any]] else {
             return nil
         }
+        let htmlStr = (obj["html_url"] as? String) ?? AppConst.releasesPage
+        let html = URL(string: htmlStr) ?? URL(string: AppConst.releasesPage)!
         for a in assets {
             guard let name = a["name"] as? String, name.lowercased().hasSuffix(".apk"),
                   let s = a["browser_download_url"] as? String,
                   let url = URL(string: s) else { continue }
-            return ReleaseApk(tag: tag, version: parseVer(tag), url: url)
+            return ReleaseApk(tag: tag, version: parseVer(tag), url: url, html: html)
         }
         return nil
+    }
+
+    /// Проверка обновлений самого приложения. На iPhone вместо скачивания — переход на GitHub.
+    func checkAppUpdate(manual: Bool = false) {
+        guard !updateCheckRunning else { return }
+        updateCheckRunning = true
+        if manual { appendLog("[UI] Проверяю обновления на GitHub…") }
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let rel = self.fetchLatestReleaseApk()
+            DispatchQueue.main.async {
+                self.updateCheckRunning = false
+                guard let rel = rel else {
+                    if manual {
+                        self.appendLog("[UI] Не удалось проверить обновления (GitHub недоступен).")
+                        self.updateAlert = UpdateAlert(title: "Обновление",
+                                                       message: "Не удалось проверить обновления.\nПроверьте подключение к интернету.",
+                                                       isUpdate: false, url: nil)
+                    }
+                    return
+                }
+                if verLess(parseVer(AppConst.version), rel.version) {
+                    if manual || self.lastUpdatePromptTag != rel.tag {
+                        self.lastUpdatePromptTag = rel.tag
+                        self.updateAlert = UpdateAlert(
+                            title: "Доступно обновление",
+                            message: "Доступна версия \(rel.tag) (у вас v\(AppConst.version)). Открыть GitHub и скачать?",
+                            isUpdate: true, url: rel.html)
+                    }
+                } else if manual {
+                    self.appendLog("[UI] Установлена последняя версия: v\(AppConst.version)")
+                    self.updateAlert = UpdateAlert(title: "Обновление",
+                                                   message: "У вас установлена последняя версия: v\(AppConst.version).",
+                                                   isUpdate: false, url: nil)
+                }
+            }
+        }
+    }
+
+    func openReleasePage() {
+        let url = updateAlert?.url ?? URL(string: AppConst.releasesPage)!
+        #if os(iOS)
+        UIApplication.shared.open(url)
+        #endif
+        updateAlert = nil
     }
 
     /// Проверяет установленный на шлеме APK и при необходимости ставит свежий из GitHub-релиза.
@@ -471,6 +636,9 @@ final class QuestModel: ObservableObject {
             "echo ID=$(id)",
             "echo SU=$(timeout 5 su -c id 2>/dev/null | head -n 1)",
             "echo WLAN=$(ip -f inet addr show wlan0 2>/dev/null | awk '/inet / {print $2}')",
+            "echo OTA_DISABLE=$(getprop persist.debug.oculus.disableota 2>/dev/null)",
+            "echo OTA_ACTIVE=$(getprop persist.debug.oculus.disable_active_ota_override 2>/dev/null)",
+            "echo OTA_PKG=$(pm list packages -d 2>/dev/null | grep com.oculus.updater | head -n 1)",
         ].joined(separator: "\n")
         let out = try c.shell(cmd, timeout: 20).stdout
         var info: [String: String] = [:]

@@ -1,4 +1,4 @@
-# UTF-8
+﻿# UTF-8
 VSVersionInfo(
   ffi=FixedFileInfo(
     filevers=(1, 0, 2, 0),
@@ -17,11 +17,11 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'pryanik-corp'),
           StringStruct('FileDescription', 'PryanikQuestROOT - root tool for Meta Quest 3S'),
-          StringStruct('FileVersion', '1.0.2.0'),
+          StringStruct('FileVersion', '1.0.3.0'),
           StringStruct('InternalName', 'PryanikQuestROOT'),
-          StringStruct('OriginalFilename', 'PryanikQuestROOT-1.0.2.exe'),
+          StringStruct('OriginalFilename', 'PryanikQuestROOT-1.0.3.exe'),
           StringStruct('ProductName', 'PryanikQuestROOT'),
-          StringStruct('ProductVersion', '1.0.2')
+          StringStruct('ProductVersion', '1.0.3')
         ]
       )
     ]),

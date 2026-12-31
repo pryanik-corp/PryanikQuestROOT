@@ -98,6 +98,7 @@ struct ContentView: View {
                     deviceCard(rootActive: rootActive, compatible: compatible, modelName: modelName, kernel: kernel,
                                build: build, boot: boot, batt: batt, enf: enf, wlan: wlan)
                     rootSection(rootActive: rootActive, compatible: compatible)
+                    updatesSection
                     logCard
                     Text("Root рантаймовый: разделы не изменяются, после перезагрузки шлема root пропадёт. Только для личного устройства.")
                         .font(.system(size: 11))
@@ -109,6 +110,21 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .alert(item: $model.updateAlert) { alert in
+            if alert.isUpdate {
+                return Alert(
+                    title: Text(alert.title),
+                    message: Text(alert.message),
+                    primaryButton: .default(Text("Загрузить")) { model.openReleasePage() },
+                    secondaryButton: .cancel(Text("Отмена"))
+                )
+            }
+            return Alert(
+                title: Text(alert.title),
+                message: Text(alert.message),
+                dismissButton: .default(Text("ОК"))
+            )
+        }
     }
 
     // MARK: - шапка
@@ -391,6 +407,49 @@ struct ContentView: View {
                 }
                 .frame(height: 26)
             }
+        }
+        .pqCard()
+    }
+
+    // MARK: - обновления (ОС шлема и приложение)
+
+    private var updatesSection: some View {
+        let conn = model.connected
+        let blocked = model.otaBlocked
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Обновления")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(Palette.muted)
+            HStack(spacing: 0) {
+                Text("ОС шлема")
+                    .font(.system(size: 13))
+                    .foregroundColor(Palette.muted)
+                    .frame(width: 92, alignment: .leading)
+                Text(conn ? (blocked ? "заблокированы" : "включены") : "—")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(conn ? (blocked ? Palette.green : Palette.amber) : Palette.dim)
+                Spacer(minLength: 0)
+            }
+            PQButton(
+                title: blocked ? "Вернуть обновление ОС" : "Заблокировать обновление",
+                color: blocked ? Color(hex: "#24344f") : Palette.amber,
+                fg: blocked ? Color(hex: "#dbe6f7") : Color(hex: "#2b1e00"),
+                enabled: conn && !model.busy
+            ) {
+                model.toggleOTAUpdates()
+            }
+            PQButton(
+                title: "Проверить обновления",
+                color: Color(hex: "#24344f"),
+                fg: Color(hex: "#dbe6f7"),
+                enabled: !model.busy
+            ) {
+                model.checkAppUpdate(manual: true)
+            }
+            Text("На iPhone загрузка новой версии — через GitHub (кнопка «Загрузить» откроет релиз).")
+                .font(.system(size: 11))
+                .foregroundColor(Palette.dim)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .pqCard()
     }
