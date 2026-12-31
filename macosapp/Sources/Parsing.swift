@@ -2,7 +2,7 @@ import Foundation
 
 // ------------------------------------------------------------------ константы приложения
 enum AppConst {
-    static let version = "1.0.0"
+    static let version = "1.0.1"
     static let deviceName = "panther"
     static let deviceBuild = "4183210031400610"
     static let deviceKernel = "5.10.252-ge3ce31dc3774"
@@ -20,7 +20,7 @@ enum AppConst {
         "wq7x_run": "803c197d71654866a576daa7ef7ce1ac17ac93a5d4b7a68ecbb16250d5e2792e",
         "wq7x_kprobe": "343771e9a7429ce899b42a13d004155a143fc460fdcccaeffcfca0a144013b82",
         "buffter_payload.sh": "d16fbee12664b61578556a638b6a4c6c1060613051e412d0e1ce6ae4091883b3",
-        "session.sh": "db553a0e8ef4dedfb70a7cc28459c633f3d843a14fa1d8933b12ea0e6da26fa5",
+        "session.sh": "a4749a81a48e0cec8d22210b470a737d890257aac55066e95b1b6f180911e221",
         "singularity_magisk.sh": "9be9239aca86544bbd06ff7311e07ea201045ac05cf47e5a2651473dd95db379",
         "guard.sh": "a1987bfb408706e4b4480dfcc178362109af05e704adad0d60e98614a7cac98f",
         "librootbeer_su.so": "cbf45960c2087c48b8e612e9bdec15fef161efa536d42be0eb57f1f0ab9dc04c",

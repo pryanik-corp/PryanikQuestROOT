@@ -5,7 +5,7 @@
 данные устройства (модель, ядро, сборка, boot id, батарея, SELinux, root, Wi-Fi ADB)
 и позволяет запустить root по USB или Wi-Fi с живым логом.
 
-Запуск:  python winapp/quest_ui.py   (или quest_ui.bat), либо собранный PryanikQuestROOT-1.0.0.exe.
+Запуск:  python winapp/quest_ui.py   (или quest_ui.bat), либо собранный PryanikQuestROOT-1.0.1.exe.
 Нужны:   Python 3.9+, tkinter, Pillow, adb в PATH (для exe всё уже внутри).
 """
 import json
@@ -24,7 +24,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageTk
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 # В собранном PyInstaller .exe ресурсы лежат в _MEIPASS, а exe — в BASE_DIR.
 if getattr(sys, "frozen", False):

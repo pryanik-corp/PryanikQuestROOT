@@ -16,7 +16,7 @@
 | `root.bat` | Запуск в один клик: меню `1` — USB, `2` — Wi-Fi (ввод IP) |
 | `root.ps1` | Вся логика: проверка версии, KASLR-проба, запуск эксплойта, проверка root |
 | `quest_ui.bat` | Запуск настольного UI на Python |
-| `winapp/` | Исходники ПК-UI и сборка автономного `PryanikQuestROOT-1.0.0.exe`: `quest_ui.py`, `build_exe.ps1`, `version_info.txt`, `ui_assets/` (картинка шлема, иконка, генератор), `requirements.txt`, `README.md` |
+| `winapp/` | Исходники ПК-UI и сборка автономного `PryanikQuestROOT-1.0.1.exe`: `quest_ui.py`, `build_exe.ps1`, `version_info.txt`, `ui_assets/` (картинка шлема, иконка, генератор), `requirements.txt`, `README.md` |
 | `PryanikQuestROOT.apk` | Приложение для шлема: рут прямо с Quest через Wireless ADB (сопряжение по 6-значному коду) |
 | `app/` | Исходники Android-приложения (Java: `MainActivity`, `ConnectionManager`, `RootFlow`; WADB-библиотека) и `build_apk.ps1` |
 | `scripts.bat` | Меню-лаунчер для скриптов из `scripts/` (запуск по adb) |
@@ -35,6 +35,7 @@
 5. Запуск `wq7x_run` (SO_REUSEPORT UAF) → uid 0 → `session.sh` → Singularity Magisk (runtime, без записи разделов).
 6. Проверка результата: `su -c id` = `uid=0(root)`, `magiskd` запущен, SELinux `Permissive`, `ROOTBEER_RESULT=1`.
 7. После рута по USB-кабелю скрипт включает **ADB по Wi-Fi**: `adb tcpip 5555`, берёт IP из `wlan0`, подключается `adb connect <IP>:5555` и печатает адрес для подключения без кабеля (так же работает и при повторном запуске, когда root уже активен).
+8. **Синий индикатор после успешного рута**: все RGB LED-индикаторы шлема мигают синим **120 секунд**, затем гаснут. Работает одинаково в Windows, macOS и APK — мигание запускает `session.sh` в фоне только при подтверждённом root (Magisk, Permissive, `magiskd` запущен).
 
 ## Требования
 
@@ -52,7 +53,7 @@
 
 ## Настольный UI
 
-Запуск: `quest_ui.bat` (или `python winapp\quest_ui.py`), либо готовый `PryanikQuestROOT-1.0.0.exe` из релиза [v1.0.0](https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.0) — автономный exe для Windows, Python и adb уже внутри.
+Запуск: `quest_ui.bat` (или `python winapp\quest_ui.py`), либо готовый `PryanikQuestROOT-1.0.1.exe` из релиза [v1.0.1](https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.1) — автономный exe для Windows, Python и adb уже внутри.
 
 - Требования для запуска из исходников: Python 3.9+ (tkinter входит в установку Python для Windows) и Pillow (`pip install pillow`).
 - UI сам опрашивает `adb devices` каждые ~2 секунды:
@@ -83,6 +84,7 @@
 4. Приложение встроенно содержит все 13 payload-файлов, проверяет версию шлема (`panther`, сборка `4183210031400610`, ядро `5.10.252-ge3ce31dc3774`), копирует payload в `/data/local/tmp`, проверяет SHA-256, ставит boot-marker и выполняет ту же цепочку: проба `wq7x_kprobe` → KASLR slide → `wq7x_run` → проверка `su -c id`. Лог виден прямо в приложении.
 
 Особенности:
+- После успешного получения root индикаторы шлема мигают синим 120 секунд.
 - Одна попытка на загрузку; после перезагрузки root пропадает (runtime).
 - Wireless ADB лучше включать заново после каждой перезагрузки (при необходимости заново сопрягите — ключ можно удалить кнопкой «Забыть»).
 - Исходники в `app/`, сборка без Android Studio: `app\build_apk.ps1` (нужны `android.jar` платформы 34, `build-tools 34`, `kotlin-stdlib`, `r8`).

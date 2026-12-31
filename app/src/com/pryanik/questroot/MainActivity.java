@@ -1,7 +1,9 @@
 package com.pryanik.questroot;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -11,10 +13,12 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -29,6 +33,7 @@ import java.util.Locale;
 /** Единственный экран приложения: Wireless ADB-сопряжение и кнопка ROOT. */
 public final class MainActivity extends Activity implements ConnectionManager.Listener {
 
+    private static final String TAG = "PryanikQuestROOT";
     private static final int C_BG = 0xFF070C16;
     private static final int C_CARD = 0xFF101A2E;
     private static final int C_EDGE = 0xFF1F2E48;
@@ -51,6 +56,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
     private ScrollView scroll;
     private final StringBuilder logBuf = new StringBuilder();
     private volatile boolean rootRunning = false;
+    private int lastWifiSetting = -1;
 
     private int dp(int v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
@@ -67,14 +73,53 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setBackgroundColor(C_BG);
         setContentView(buildUi());
         cm = new ConnectionManager(getApplicationContext(), this);
         cm.start();
-        appendLog("[UI] Готов. Включите «Беспроводную отладку» на шлеме и нажмите «Найти порт».");
+        startWirelessWatch();
+        appendLog("[UI] Готов. Версия 1.0.1.");
         Intent intent = getIntent();
-        if (intent != null && intent.getBooleanExtra("pryanik_enable_wifi", false)) {
+        boolean forceEnable = intent != null && intent.getBooleanExtra("pryanik_enable_wifi", false);
+        int wifi = 0;
+        try { wifi = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0); } catch (Exception ignored) { }
+        if (forceEnable || wifi != 1) {
+            maybeEnableWirelessOnStart(forceEnable);
+        }
+    }
+
+    private void startWirelessWatch() {
+        try { lastWifiSetting = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0); } catch (Exception e) { lastWifiSetting = 0; }
+        ui.postDelayed(this::checkWirelessSetting, 1000);
+    }
+
+    private void checkWirelessSetting() {
+        if (isDestroyed()) return;
+        int cur;
+        try { cur = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0); } catch (Exception e) { cur = 0; }
+        if (cur != lastWifiSetting) {
+            lastWifiSetting = cur;
+            if (cur == 1) {
+                appendLog("[UI] Беспроводная отладка включена.");
+                cm.wirelessDebuggingEnabled();
+            } else {
+                appendLog("[UI] Беспроводная отладка выключена.");
+            }
+        }
+        ui.postDelayed(this::checkWirelessSetting, 1000);
+    }
+
+    private void maybeEnableWirelessOnStart(boolean force) {
+        int cur;
+        try { cur = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0); } catch (Exception e) { cur = 0; }
+        if (cur == 1) return;
+        if (hasSecureSettingsPermission()) {
+            appendLog("[UI] Беспроводная отладка выключена — запрашиваю включение…");
             enableWirelessDebugging();
+        } else {
+            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS: кнопка включения отладки не сработает. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
+            appendLog("[UI] Либо включите вручную: Настройки → Для разработчиков → Беспроводная отладка.");
         }
     }
 
@@ -115,7 +160,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         titles.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Meta Quest 3S · build 4183210031400610 · kernel 5.10.252-ge3ce31dc3774");
+        sub.setText("v1.0.1 · Meta Quest 3S · build 4183210031400610 · kernel 5.10.252-ge3ce31dc3774");
         sub.setTextColor(C_MUTED);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         titles.addView(sub);
@@ -318,15 +363,30 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         }
     }
 
-    /** Пытается включить «Беспроводную отладку» (нужен WRITE_SECURE_SETTINGS: выдаётся один раз с ПК). */
+    private boolean hasSecureSettingsPermission() {
+        return checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Просит систему включить «Беспроводную отладку» (нужен WRITE_SECURE_SETTINGS: выдаётся один раз с ПК). */
     private void enableWirelessDebugging() {
+        int cur;
+        try { cur = Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0); } catch (Exception e) { cur = 0; }
+        if (cur == 1) {
+            appendLog("[UI] Беспроводная отладка уже включена.");
+            cm.wirelessDebuggingEnabled();
+            return;
+        }
+        if (!hasSecureSettingsPermission()) {
+            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
+            appendLog("[UI] Либо включите беспроводную отладку вручную: Настройки → Для разработчиков → Беспроводная отладка.");
+            return;
+        }
         try {
             Settings.Global.putInt(getContentResolver(), "adb_wifi_enabled", 1);
-            appendLog("[UI] Запрошено включение беспроводной отладки (adb_wifi_enabled=1). Подтвердите запрос на шлеме, если появится.");
+            appendLog("[UI] Запрошено включение беспроводной отладки. В шлеме появится окно «Allow wireless debugging on this network?» — нажмите Allow (Разрешить).");
             cm.startPairingDiscovery();
         } catch (SecurityException e) {
             appendLog("[UI] Нет права WRITE_SECURE_SETTINGS. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
-            appendLog("[UI] Либо включите беспроводную отладку вручную: Настройки → Для разработчиков → Беспроводная отладка.");
         } catch (Exception e) {
             appendLog("[UI] Не удалось включить беспроводную отладку: " + e.getMessage());
         }
@@ -335,7 +395,15 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
     private void onRootClicked() {
         if (rootRunning) return;
         if (!cm.isConnected()) {
-            appendLog("[UI] ADB не подключён — сначала пройдите Wireless ADB: «Найти порт» → код → «Сопрячь» → «Подключиться».");
+            appendLog("[UI] ADB не подключён — запрашиваю беспроводную отладку и жду подключения…");
+            enableWirelessDebugging();
+            Thread wait = new Thread(() -> {
+                boolean ok = cm.waitConnected(15000L);
+                appendLog(ok ? "[UI] ADB подключён — теперь нажмите ROOT NOW."
+                        : "[UI] ADB не подключился. В шлеме: Настройки → Для разработчиков → Беспроводная отладка; при первом запуске — «Сопряжение с кодом» и кнопка «Найти порт».");
+            }, "pryanik-wait-adb");
+            wait.setDaemon(true);
+            wait.start();
             return;
         }
         rootRunning = true;
@@ -370,6 +438,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
     private void appendLog(String line) {
         final String ts = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
         final String entry = "[" + ts + "] " + line;
+        Log.i(TAG, line);
         ui.post(() -> {
             logBuf.append(entry).append('\n');
             int idx = logBuf.indexOf("\n");
@@ -402,6 +471,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (cm != null) cm.shutdown();
+        ui.removeCallbacksAndMessages(null);
+        if (cm != null && !rootRunning) cm.shutdown();
     }
 }

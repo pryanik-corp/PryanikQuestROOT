@@ -66,7 +66,7 @@ public final class RootFlow {
         EXPECTED_HASHES.put("wq7x_run", "803c197d71654866a576daa7ef7ce1ac17ac93a5d4b7a68ecbb16250d5e2792e");
         EXPECTED_HASHES.put("wq7x_kprobe", "343771e9a7429ce899b42a13d004155a143fc460fdcccaeffcfca0a144013b82");
         EXPECTED_HASHES.put("buffter_payload.sh", "d16fbee12664b61578556a638b6a4c6c1060613051e412d0e1ce6ae4091883b3");
-        EXPECTED_HASHES.put("session.sh", "db553a0e8ef4dedfb70a7cc28459c633f3d843a14fa1d8933b12ea0e6da26fa5");
+        EXPECTED_HASHES.put("session.sh", "a4749a81a48e0cec8d22210b470a737d890257aac55066e95b1b6f180911e221");
         EXPECTED_HASHES.put("singularity_magisk.sh", "9be9239aca86544bbd06ff7311e07ea201045ac05cf47e5a2651473dd95db379");
         EXPECTED_HASHES.put("guard.sh", "a1987bfb408706e4b4480dfcc178362109af05e704adad0d60e98614a7cac98f");
         EXPECTED_HASHES.put("librootbeer_su.so", "cbf45960c2087c48b8e612e9bdec15fef161efa536d42be0eb57f1f0ab9dc04c");
@@ -113,6 +113,17 @@ public final class RootFlow {
 
     private WadbShellResult sh(String cmd, int timeoutMs) throws IOException {
         return cm.shell(cmd, timeoutMs);
+    }
+
+    /** Shell с одной попыткой переподключения: WADB-сессия может отвалиться во время эксплойта. */
+    private WadbShellResult shReconnect(String cmd, int timeoutMs, long waitMs) throws IOException {
+        try {
+            return sh(cmd, timeoutMs);
+        } catch (IOException first) {
+            log.log("  ADB-сессия оборвалась (" + first.getMessage() + "), переподключаюсь…");
+            if (!cm.waitConnected(waitMs)) throw first;
+            return sh(cmd, timeoutMs);
+        }
     }
 
     private static String marked(String text, String name) {
@@ -323,8 +334,14 @@ public final class RootFlow {
         boolean finished = false;
         while (System.currentTimeMillis() < deadline) {
             sleep(2000);
-            WadbShellResult lr = sh("cat /data/local/tmp/buffter_exploit.log 2>/dev/null", 15000);
-            exLog = lr.getStdout() == null ? "" : lr.getStdout();
+            try {
+                WadbShellResult lr = shReconnect("cat /data/local/tmp/buffter_exploit.log 2>/dev/null", 15000, 30000);
+                exLog = lr.getStdout() == null ? "" : lr.getStdout();
+            } catch (IOException e) {
+                log.log("  Связь с ADB прервалась (" + e.getMessage() + ") — жду переподключения…");
+                cm.waitConnected(30000);
+                continue;
+            }
             if (exLog.contains("BUFFTER_PAYLOAD_DONE") || exLog.contains("EXPLOIT_RC=")) { finished = true; break; }
         }
         if (!finished) {
@@ -364,8 +381,22 @@ public final class RootFlow {
                 "echo MAGISKD=$(pidof magiskd)",
                 "ls -l /system/bin/su /system/bin/magisk 2>/dev/null",
                 "cat /data/local/tmp/rootbeer_result 2>/dev/null");
-        WadbShellResult ver = sh(verifyCmd, 20000);
-        String vOut = ver.getStdout() == null ? "" : ver.getStdout();
+        String vOut = "";
+        IOException verErr = null;
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            try {
+                WadbShellResult ver = shReconnect(verifyCmd, 20000, 30000);
+                vOut = ver.getStdout() == null ? "" : ver.getStdout();
+                if (vOut.contains("BOOT_ID=")) break;
+            } catch (IOException e) {
+                verErr = e;
+                log.log("  Проверка root: ADB ещё переподключается (" + e.getMessage() + ")…");
+                sleep(3000);
+            }
+        }
+        if (vOut.trim().isEmpty() && verErr != null) {
+            throw new IOException("Не удалось проверить root: ADB не восстановился (" + verErr.getMessage() + ").");
+        }
         if (!bootId.equals(marked(vOut, "BOOT_ID"))) {
             throw new IOException("Шлем перезагрузился во время выполнения. Запустите заново.");
         }
@@ -379,7 +410,7 @@ public final class RootFlow {
         }
         String magiskd = marked(vOut, "MAGISKD");
         if (magiskd.isEmpty()) throw new IOException("Процесс magiskd не запущен.");
-        WadbShellResult su = sh("su -c id", 15000);
+        WadbShellResult su = shReconnect("su -c id", 15000, 30000);
         String suOut = su.getStdout() == null ? "" : su.getStdout();
         if (!suOut.contains("uid=0")) {
             throw new IOException("su -c id не вернул uid=0: " + suOut.trim());

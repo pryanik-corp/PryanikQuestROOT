@@ -17,6 +17,6 @@ if not "%RC%"=="0" pause
 exit /b %RC%
 
 :NOPY
-echo Python не найден. Установите Python 3 с python.org или используйте PryanikQuestROOT-1.0.0.exe из релиза.
+echo Python не найден. Установите Python 3 с python.org или используйте PryanikQuestROOT-1.0.1.exe из релиза.
 pause
 exit /b 1

@@ -1,4 +1,4 @@
-# PryanikQuestROOT — Windows-приложение (`PryanikQuestROOT-1.0.0.exe`)
+# PryanikQuestROOT — Windows-приложение (`PryanikQuestROOT-1.0.1.exe`)
 
 Исходники и сборка автономного ПК-UI для **Meta Quest 3S** (`panther`).
 Готовый exe — один файл для Windows x64: Python, Pillow, tkinter, `adb`, `root.ps1` и `payload/` уже внутри, устанавливать Python на ПК не нужно.
@@ -9,7 +9,7 @@
 |---|---|
 | `quest_ui.py` | Исходный код приложения (tkinter + Pillow): окно 960×520, карточка устройства, кнопки Root по USB / Wi-Fi, живой лог, проверка и автообновление `PryanikQuestROOT.apk` на шлеме через GitHub Release |
 | `build_exe.ps1` | Скрипт сборки exe через PyInstaller (собирает всё содержимое в один файл) |
-| `version_info.txt` | Метаданные Windows для exe: `FileVersion 1.0.0.0`, `ProductVersion 1.0.0`, описание, имя |
+| `version_info.txt` | Метаданные Windows для exe: `FileVersion 1.0.1.0`, `ProductVersion 1.0.1`, описание, имя |
 | `ui_assets/` | Картинка передней части Quest 3S (`quest3s_front.png`), её генератор (`draw_quest3s_front.py`) и иконка приложения (`app_icon.ico`) |
 | `requirements.txt` | Зависимости для сборки: `Pillow==13.0.0`, `pyinstaller==6.22.3` |
 
@@ -23,7 +23,7 @@
 - **Pillow:** 13.0.0
 - **PyInstaller:** 6.22.3 (`pyinstaller-hooks-contrib 2026.11`, `pywin32-ctypes 0.2.3`, `pefile 2024.8.26`, `altgraph 0.17.5`)
 - **Android Platform Tools:** `adb` 1.0.41 (`Version 37.0.1-15733141`) — встраиваются `adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`
-- **Версия приложения:** 1.0.0 (`APP_VERSION` в `quest_ui.py`, `version_info.txt`)
+- **Версия приложения:** 1.0.1 (`APP_VERSION` в `quest_ui.py`, `version_info.txt`)
 
 ## Как собрать
 
@@ -40,18 +40,18 @@ powershell -ExecutionPolicy Bypass -File .\winapp\build_exe.ps1
    - `ui_assets/` (картинка и иконка),
    - `root.ps1` и `payload/` из корня репозитория,
    - `adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`;
-4. результат: `winapp\dist\PryanikQuestROOT-1.0.0.exe`.
+4. результат: `winapp\dist\PryanikQuestROOT-1.0.1.exe`.
 
 При первом запуске exe распаковывает встроенные файлы во временную папку `_MEIPASS` (её путь приложение находит через `sys._MEIPASS`); кэш скачанного APK хранится в `%LOCALAPPDATA%\PryanikQuestROOT\cache`.
 
 ## Готовый exe
 
-Бинарник в git не хранится — он лежит в релизе **v1.0.0**:
+Бинарник в git не хранится — он лежит в релизе **v1.0.1**:
 
-- страница релиза: https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.0
-- файл: https://github.com/pryanik-corp/PryanikQuestROOT/releases/download/v1.0.0/PryanikQuestROOT-1.0.0.exe
-- размер: 35 124 534 байт
-- SHA-256: `e14e79d86ba0bd744a549b5d222311d2e43d54802a712c074d2d33874bb0182d`
+- страница релиза: https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.1
+- файл: https://github.com/pryanik-corp/PryanikQuestROOT/releases/download/v1.0.1/PryanikQuestROOT-1.0.1.exe
+- размер: 35 128 330 байт
+- SHA-256: `e2a371fcfb1bac0b081febb36cdc68050c7a6b3ba6a6569ee698bdb6724cd086`
 
 ## Запуск из исходников
 

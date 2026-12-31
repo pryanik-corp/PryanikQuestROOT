@@ -101,11 +101,36 @@ public final class ConnectionManager {
         });
     }
 
+    /** Перезапускает поиск порта подключения (например, после включения беспроводной отладки). */
+    public void restartConnectionDiscovery() {
+        main.post(this::startConnectionDiscoveryOnMain);
+    }
+
+    /** Вызывается, когда на шлеме включили беспроводную отладку (adb_wifi_enabled=1). */
+    public void wirelessDebuggingEnabled() {
+        io.execute(() -> {
+            boolean has;
+            try { has = Wadb.hasIdentity(IDENTITY); } catch (IOException e) { has = false; }
+            final boolean fhas = has;
+            main.post(() -> {
+                log("Беспроводная отладка включена. Ищу порт " + (fhas ? "подключения" : "сопряжения") + "…");
+                startConnectionDiscoveryOnMain();
+                if (!fhas) {
+                    startPairingDiscovery();
+                    status("ADB: не сопряжён — откройте «Сопряжение с кодом» и нажмите «Найти порт»", COL_AMBER);
+                } else {
+                    status("ADB: ищу порт подключения (mDNS)…", COL_MUTED);
+                }
+            });
+        });
+    }
+
     private void startConnectionDiscoveryOnMain() {
         if (connectionDiscovery != null) {
             try { connectionDiscovery.close(); } catch (Exception ignored) { }
             connectionDiscovery = null;
         }
+        connectPort = -1;
         connectionDiscovery = Wadb.discoverConnectionPort(appCtx,
                 port -> {
                     connectPort = port;
@@ -245,7 +270,49 @@ public final class ConnectionManager {
     public WadbShellResult shell(String command, int timeoutMillis) throws IOException {
         WadbSession s = session;
         if (s == null) throw new IOException("ADB не подключён");
-        return s.shell(command, timeoutMillis);
+        try {
+            return s.shell(command, timeoutMillis);
+        } catch (IOException e) {
+            handleSessionLost(e);
+            throw e;
+        }
+    }
+
+    private void handleSessionLost(IOException e) {
+        WadbSession s = session;
+        session = null;
+        if (s != null) {
+            try { s.close(); } catch (Exception ignored) { }
+        }
+        main.post(() -> {
+            log("ADB-сессия оборвалась (" + e.getMessage() + ") — переподключаюсь…");
+            status("ADB: сессия потеряна, ищу порт заново…", COL_AMBER);
+            listener.onConnectionChanged(false);
+            startConnectionDiscoveryOnMain();
+        });
+    }
+
+    /** Ждёт восстановления подключения (используется RootFlow, если сессия оборвалась во время эксплойта). */
+    public boolean waitConnected(long timeoutMillis) {
+        long end = System.currentTimeMillis() + timeoutMillis;
+        while (System.currentTimeMillis() < end) {
+            if (session != null) return true;
+            main.post(() -> {
+                if (session != null) return;
+                if (connectPort <= 0) {
+                    if (connectionDiscovery == null) startConnectionDiscoveryOnMain();
+                } else if (!connectBusy) {
+                    connect();
+                }
+            });
+            try {
+                Thread.sleep(1000L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return session != null;
     }
 
     public void shutdown() {
