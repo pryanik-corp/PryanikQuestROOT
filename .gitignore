@@ -6,3 +6,9 @@ build/
 dist/
 *.spec
 KukiMisuQ3s.apk
+
+# iOS-приложение: локальные сборки, DerivedData, кэш SwiftPM и пользовательские данные Xcode
+.build/
+xcuserdata/
+*.ipa
+*.xcuserstate

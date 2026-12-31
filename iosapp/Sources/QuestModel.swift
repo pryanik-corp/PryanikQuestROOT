@@ -1,0 +1,371 @@
+import Foundation
+import Combine
+#if os(iOS)
+import UIKit
+#endif
+
+final class QuestModel: ObservableObject {
+    // Прямое подключение (plain TCP, порт 5555).
+    @Published var host: String = UserDefaults.standard.string(forKey: "pq_host") ?? "192.168.1.50"
+    @Published var port: String = UserDefaults.standard.string(forKey: "pq_port") ?? "5555"
+    // Сопряжение по коду (Wireless debugging pairing).
+    @Published var pairingCode: String = ""
+    @Published var pairingPort: String = UserDefaults.standard.string(forKey: "pq_pairing_port") ?? ""
+    @Published var pairingService: AdbMdnsService?
+    @Published var connectService: AdbMdnsService?
+    @Published var paired: Bool = UserDefaults.standard.bool(forKey: "pq_paired")
+    @Published var secureConnected: Bool = false
+    @Published var discoveryStarted: Bool = false
+
+    @Published var connected: Bool = false
+    @Published var busy: Bool = false {
+        didSet {
+            #if os(iOS)
+            DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = self.busy }
+            #endif
+        }
+    }
+    @Published var info: [String: String] = [:]
+    @Published var logs: [String] = []
+
+    private var client: AdbClient?
+    private let queue = DispatchQueue(label: "com.pryanik.questroot.io")
+    private let pairingBrowser = AdbServiceBrowser(type: AdbServiceBrowser.pairingType)
+    private let connectBrowser = AdbServiceBrowser(type: AdbServiceBrowser.connectType)
+
+    init() {
+        pairingBrowser.onChange = { [weak self] list in
+            guard let self = self else { return }
+            self.pairingService = list.first
+            if let svc = list.first {
+                let p = String(svc.port)
+                if self.pairingPort != p {
+                    self.pairingPort = p
+                    UserDefaults.standard.set(p, forKey: "pq_pairing_port")
+                }
+            }
+        }
+        connectBrowser.onChange = { [weak self] list in
+            self?.connectService = list.first
+        }
+        if let code = UserDefaults.standard.string(forKey: "pq_pair_code") {
+            pairingCode = String(code.filter { $0.isNumber }.prefix(6))
+        }
+        startDiscovery()
+
+        // Отладочный автозапуск подключения (аргумент запуска -pq_autoconnect 1).
+        if UserDefaults.standard.bool(forKey: "pq_autoconnect") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                self?.connect()
+            }
+        }
+        // Отладочный автозапуск сопряжения по коду (-pq_autopair 1 -pq_pair_code 123456).
+        if UserDefaults.standard.bool(forKey: "pq_autopair") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                self?.pairAndConnect()
+            }
+        }
+    }
+
+    static var payloadDir: URL {
+        (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("payload")
+    }
+
+    /// Перезапуск поиска шлема в локальной сети (Bonjour: pairing и connect порты).
+    func startDiscovery() {
+        discoveryStarted = true
+        pairingBrowser.start()
+        connectBrowser.start()
+    }
+
+    func appendLog(_ text: String) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { self.appendLog(text) }
+            return
+        }
+        for part in text.components(separatedBy: "\n") {
+            logs.append(part)
+        }
+        if logs.count > 1600 {
+            logs.removeFirst(logs.count - 1600)
+        }
+    }
+
+    func copyLog() {
+        #if os(iOS)
+        UIPasteboard.general.string = logs.joined(separator: "\n")
+        #endif
+    }
+
+    // MARK: - подключение
+
+    private func trimmedHost() -> String {
+        host.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func pairingTarget() -> (host: String, port: UInt16) {
+        if let svc = pairingBrowser.latest {
+            return (svc.host, svc.port)
+        }
+        let h = trimmedHost()
+        let p = UInt16(pairingPort.trimmingCharacters(in: .whitespacesAndNewlines))
+        return (h, p ?? 0)
+    }
+
+    /// Сопряжение по 6-значному коду с последующим защищённым подключением (STLS/TLS 1.3).
+    func pairAndConnect() {
+        guard !busy else { return }
+        let code = pairingCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code.count == 6, code.allSatisfy({ $0 >= "0" && $0 <= "9" }) else {
+            appendLog("[UI] Введите 6 цифр кода сопряжения с экрана шлема.")
+            return
+        }
+        let target = pairingTarget()
+        guard !target.host.isEmpty, target.port != 0 else {
+            appendLog("[UI] Порт сопряжения не найден. На шлеме откройте «Беспроводная отладка» → «Сопряжение по коду» и подождите 2–3 секунды (или впишите IP шлема и порт сопряжения вручную).")
+            return
+        }
+        let targetHost = target.host
+        let targetPort = target.port
+        UserDefaults.standard.set(String(targetPort), forKey: "pq_pairing_port")
+
+        busy = true
+        connected = false
+        info = [:]
+        appendLog("[UI] Сопряжение с \(targetHost):\(targetPort) по коду \(code)…")
+        appendLog("[UI] Открыт TLS 1.3 → SPAKE2 → обмен ключами (до 25 с). Подтвердите код на шлеме, если появится запрос.")
+
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            do {
+                let guid = try WadbPairing.pair(host: targetHost, port: targetPort, code: code) { line in
+                    self.appendLog("[PAIR] " + line)
+                }
+                DispatchQueue.main.async {
+                    self.paired = true
+                    self.pairingCode = ""
+                    UserDefaults.standard.set(true, forKey: "pq_paired")
+                    self.appendLog("[UI] Шлем сопряжён (GUID \(guid)). Ищу порт защищённого подключения…")
+                }
+
+                // Ждём _adb-tls-connect._tcp (до 10 с) — порт может появиться/обновиться после сопряжения.
+                var svc = self.connectBrowser.latest
+                let deadline = Date().addingTimeInterval(10)
+                while svc == nil && Date() < deadline {
+                    Thread.sleep(forTimeInterval: 0.25)
+                    svc = self.connectBrowser.latest
+                }
+                guard let cs = svc else {
+                    throw AdbError.connection("Сопряжение прошло (GUID \(guid)), но порт _adb-tls-connect._tcp не найден. Оставьте открытым экран «Беспроводная отладка» и нажмите «Подключиться».")
+                }
+                try self.openSecureAndCollect(host: cs.host, port: cs.port) { h, p in
+                    self.appendLog("[UI] Защищённое подключение (TLS 1.3) к \(h):\(p)…")
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.connected = false
+                    self.secureConnected = false
+                    self.client?.close()
+                    self.client = nil
+                    self.busy = false
+                    self.appendLog("[UI] Ошибка сопряжения: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Подключение: если найден _adb-tls-connect._tcp — по TLS (после сопряжения по коду),
+    /// иначе — прямое plain-TCP подключение на указанный IP:порт (5555).
+    func connect() {
+        guard !busy else { return }
+        if let cs = connectBrowser.latest {
+            let h = cs.host
+            let p = cs.port
+            busy = true
+            connected = false
+            info = [:]
+            appendLog("[UI] Найден порт защищённого подключения \(h):\(p). Подключаюсь по TLS 1.3…")
+            queue.async { [weak self] in
+                guard let self = self else { return }
+                do {
+                    try self.openSecureAndCollect(host: h, port: p) { hh, pp in
+                        self.appendLog("[UI] Защищённое подключение (TLS 1.3) к \(hh):\(pp)…")
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        self.connected = false
+                        self.secureConnected = false
+                        self.client?.close()
+                        self.client = nil
+                        self.busy = false
+                        self.appendLog("[UI] Ошибка подключения: \(error.localizedDescription)")
+                    }
+                }
+            }
+            return
+        }
+        let h = trimmedHost()
+        let p = UInt16(port.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 5555
+        guard !h.isEmpty else {
+            appendLog("[UI] Введите IP шлема.")
+            return
+        }
+        UserDefaults.standard.set(h, forKey: "pq_host")
+        UserDefaults.standard.set(String(p), forKey: "pq_port")
+
+        busy = true
+        connected = false
+        info = [:]
+        appendLog("[UI] Подключаюсь к \(h):\(p) по Wi-Fi ADB (без TLS)…")
+
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let c = AdbClient(host: h, port: p)
+            do {
+                try c.open { line in self.appendLog("[ADB] " + line) }
+                let info = try self.collectInfo(c)
+                self.client = c
+                DispatchQueue.main.async {
+                    self.info = info
+                    self.connected = true
+                    self.secureConnected = false
+                    self.busy = false
+                    self.appendLog("[UI] Подключено: \(h):\(p)")
+                    // Отладочный автозапуск root (аргумент запуска -pq_autoroot 1).
+                    if UserDefaults.standard.bool(forKey: "pq_autoroot") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                            self?.startRoot()
+                        }
+                    }
+                }
+            } catch {
+                c.close()
+                self.client = nil
+                DispatchQueue.main.async {
+                    self.connected = false
+                    self.secureConnected = false
+                    self.busy = false
+                    self.appendLog("[UI] Ошибка подключения: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Открывает TLS-сессию (STLS) и собирает свойства устройства. Вызывается из фоновой очереди.
+    private func openSecureAndCollect(host h: String, port p: UInt16, intro: (String, UInt16) -> Void) throws {
+        intro(h, p)
+        let c = AdbClient(host: h, port: p)
+        do {
+            try c.openSecure { line in self.appendLog("[ADB] " + line) }
+            let info = try self.collectInfo(c)
+            self.client = c
+            DispatchQueue.main.async {
+                self.info = info
+                self.connected = true
+                self.secureConnected = true
+                self.busy = false
+                self.appendLog("[UI] Подключено (TLS): \(h):\(p)")
+                if UserDefaults.standard.bool(forKey: "pq_autoroot") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                        self?.startRoot()
+                    }
+                }
+            }
+        } catch {
+            c.close()
+            throw error
+        }
+    }
+
+    func disconnect() {
+        guard !busy else { return }
+        queue.async { [weak self] in
+            self?.client?.close()
+            self?.client = nil
+            DispatchQueue.main.async {
+                self?.connected = false
+                self?.secureConnected = false
+                self?.info = [:]
+                self?.appendLog("[UI] Отключено.")
+            }
+        }
+    }
+
+    func refresh() {
+        guard !busy, connected else { return }
+        busy = true
+        queue.async { [weak self] in
+            guard let self = self, let c = self.client else {
+                DispatchQueue.main.async { self?.busy = false }
+                return
+            }
+            do {
+                let info = try self.collectInfo(c)
+                DispatchQueue.main.async {
+                    self.info = info
+                    self.busy = false
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.busy = false
+                    self.appendLog("[UI] Не удалось обновить состояние: \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    // MARK: - root
+
+    func startRoot() {
+        guard !busy, connected, let c = client else { return }
+        busy = true
+        appendLog(String(repeating: "=", count: 60))
+        appendLog("[UI] Запуск root по Wi-Fi ADB…")
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let flow = RootFlow(client: c, payloadDir: QuestModel.payloadDir) { line in
+                DispatchQueue.main.async { self.appendLog(line) }
+            }
+            let rc = flow.run()
+            let newInfo = try? self.collectInfo(c)
+            DispatchQueue.main.async {
+                self.appendLog(String(repeating: "=", count: 60))
+                if rc == 0 {
+                    self.appendLog("[UI] Готово: код 0.")
+                } else {
+                    self.appendLog("[UI] Процесс завершился с кодом \(rc).")
+                }
+                if let ni = newInfo { self.info = ni }
+                self.busy = false
+            }
+        }
+    }
+
+    // MARK: - опрос устройства
+
+    private func collectInfo(_ c: AdbClient) throws -> [String: String] {
+        let cmd = [
+            "echo BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)",
+            "echo MODEL=$(getprop ro.product.device 2>/dev/null)",
+            "echo KERNEL=$(uname -r 2>/dev/null)",
+            "echo BUILD=$(getprop ro.build.version.incremental 2>/dev/null)",
+            "echo BATT=$(dumpsys battery 2>/dev/null | awk '/ level:/ {print $2}')",
+            "echo ENFORCE=$(getenforce 2>/dev/null)",
+            "echo ID=$(id)",
+            "echo SU=$(timeout 5 su -c id 2>/dev/null | head -n 1)",
+            "echo WLAN=$(ip -f inet addr show wlan0 2>/dev/null | awk '/inet / {print $2}')",
+        ].joined(separator: "\n")
+        let out = try c.shell(cmd, timeout: 20).stdout
+        var info: [String: String] = [:]
+        for raw in lines(out) {
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let m = firstMatch("^([A-Z_]+)=(.*)$", t) {
+                info[m[1]] = m[2].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if info["BOOT_ID"] == nil && info["MODEL"] == nil {
+            throw AdbError.wire("Шлем не вернул свойства устройства")
+        }
+        return info
+    }
+}

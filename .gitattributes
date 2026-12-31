@@ -8,3 +8,7 @@ payload/* binary
 *.apk binary
 *.so binary
 *.zip binary
+
+# iOS: payload и иконки — бинарные
+iosapp/Resources/payload/* binary
+iosapp/Resources/*.png binary
