@@ -79,7 +79,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         cm = new ConnectionManager(getApplicationContext(), this);
         cm.start();
         startWirelessWatch();
-        appendLog("[UI] Готов. Версия 1.0.1.");
+        appendLog("[UI] Готов. Версия 1.0.2.");
         Intent intent = getIntent();
         boolean forceEnable = intent != null && intent.getBooleanExtra("pryanik_enable_wifi", false);
         int wifi = 0;
@@ -102,6 +102,9 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
             lastWifiSetting = cur;
             if (cur == 1) {
                 appendLog("[UI] Беспроводная отладка включена.");
+                if (!rootRunning) {
+                    rootView.setText("Беспроводная отладка включена.\nЕсли приложение ещё не сопряжено: откройте на шлеме «Сопряжение с кодом», нажмите «Найти порт», введите 6 цифр и «Сопрячь».");
+                }
                 cm.wirelessDebuggingEnabled();
             } else {
                 appendLog("[UI] Беспроводная отладка выключена.");
@@ -118,9 +121,20 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
             appendLog("[UI] Беспроводная отладка выключена — запрашиваю включение…");
             enableWirelessDebugging();
         } else {
-            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS: кнопка включения отладки не сработает. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
-            appendLog("[UI] Либо включите вручную: Настройки → Для разработчиков → Беспроводная отладка.");
+            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS (сбрасывается после переустановки APK). Включите беспроводную отладку вручную через «Настройки разработчика».");
+            showPermissionInstructions();
         }
+    }
+
+    /** Видимая инструкция на экране, если после переустановки APK нет права включать отладку автоматически. */
+    private void showPermissionInstructions() {
+        if (rootRunning) return;
+        rootView.setText("Беспроводная отладка выключена, а права WRITE_SECURE_SETTINGS нет (оно сбрасывается при переустановке APK).\n"
+                + "1. Нажмите «Настройки разработчика» → «Беспроводная отладка» → включите её.\n"
+                + "2. В беспроводной отладке выберите «Сопряжение с кодом» (появятся 6 цифр).\n"
+                + "3. В приложении нажмите «Найти порт», введите 6 цифр и «Сопрячь».\n"
+                + "4. Нажмите «Подключиться» (или подождите) → ROOT NOW.\n"
+                + "Либо один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
     }
 
     private View buildUi() {
@@ -160,7 +174,7 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         titles.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("v1.0.1 · Meta Quest 3S · build 4183210031400610 · kernel 5.10.252-ge3ce31dc3774");
+        sub.setText("v1.0.2 · Meta Quest 3S · build 4183210031400610 · kernel 5.10.252-ge3ce31dc3774");
         sub.setTextColor(C_MUTED);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         titles.addView(sub);
@@ -181,8 +195,8 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         root.addView(card1, c1Lp);
 
         card1.addView(makeCardTitle("1 · Wireless ADB на самом шлеме"));
-        card1.addView(makeHint("На шлеме: Настройки → Для разработчиков → Беспроводная отладка → «Сопряжение с кодом» (появятся 6 цифр). "
-                + "Нажмите «Найти порт», введите код и «Сопрячь»."));
+        card1.addView(makeHint("После переустановки APK право автовключения сбрасывается: откройте «Настройки разработчика» → «Беспроводная отладка», "
+                + "включите её и выберите «Сопряжение с кодом» (6 цифр). Затем «Найти порт» → введите код → «Сопрячь» → «Подключиться»."));
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
@@ -377,8 +391,9 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
             return;
         }
         if (!hasSecureSettingsPermission()) {
-            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
-            appendLog("[UI] Либо включите беспроводную отладку вручную: Настройки → Для разработчиков → Беспроводная отладка.");
+            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS (сбрасывается после переустановки APK). Открываю настройки разработчика — включите «Беспроводную отладку» вручную.");
+            showPermissionInstructions();
+            openDeveloperSettings();
             return;
         }
         try {
@@ -386,9 +401,12 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
             appendLog("[UI] Запрошено включение беспроводной отладки. В шлеме появится окно «Allow wireless debugging on this network?» — нажмите Allow (Разрешить).");
             cm.startPairingDiscovery();
         } catch (SecurityException e) {
-            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS. Выдайте один раз с ПК: adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS");
+            appendLog("[UI] Нет права WRITE_SECURE_SETTINGS (сбрасывается после переустановки APK). Включите беспроводную отладку вручную через «Настройки разработчика».");
+            showPermissionInstructions();
+            openDeveloperSettings();
         } catch (Exception e) {
             appendLog("[UI] Не удалось включить беспроводную отладку: " + e.getMessage());
+            cm.startPairingDiscovery();
         }
     }
 
@@ -396,11 +414,22 @@ public final class MainActivity extends Activity implements ConnectionManager.Li
         if (rootRunning) return;
         if (!cm.isConnected()) {
             appendLog("[UI] ADB не подключён — запрашиваю беспроводную отладку и жду подключения…");
+            if (!rootRunning) {
+                rootView.setText("ADB не подключён.\nВключите «Беспроводную отладку» и, если нужно, сопрягите приложение: «Настройки разработчика» → «Беспроводная отладка» → «Сопряжение с кодом» → «Найти порт» → 6 цифр → «Сопрячь» → «Подключиться».");
+            }
             enableWirelessDebugging();
             Thread wait = new Thread(() -> {
                 boolean ok = cm.waitConnected(15000L);
-                appendLog(ok ? "[UI] ADB подключён — теперь нажмите ROOT NOW."
-                        : "[UI] ADB не подключился. В шлеме: Настройки → Для разработчиков → Беспроводная отладка; при первом запуске — «Сопряжение с кодом» и кнопка «Найти порт».");
+                ui.post(() -> {
+                    if (rootRunning) return;
+                    if (ok) {
+                        rootView.setText("ADB подключён — нажмите ROOT NOW.");
+                        appendLog("[UI] ADB подключён — теперь нажмите ROOT NOW.");
+                    } else {
+                        rootView.setText("ADB не подключился.\n1) «Настройки разработчика» → «Беспроводная отладка» — включите.\n2) Там же «Сопряжение с кодом» (6 цифр).\n3) В приложении «Найти порт» → введите 6 цифр → «Сопрячь».\n4) «Подключиться» → ROOT NOW.");
+                        appendLog("[UI] ADB не подключился. В шлеме: Настройки → Для разработчиков → Беспроводная отладка; при первом запуске — «Сопряжение с кодом» и кнопка «Найти порт».");
+                    }
+                });
             }, "pryanik-wait-adb");
             wait.setDaemon(true);
             wait.start();

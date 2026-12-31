@@ -64,12 +64,19 @@ public final class ConnectionManager {
         running.set(true);
         main.post(() -> {
             startConnectionDiscoveryOnMain();
+            boolean hasIdentity;
             try {
-                boolean hasIdentity = Wadb.hasIdentity(IDENTITY);
-                status(hasIdentity ? "ADB: ищу порт подключения (mDNS)…"
-                        : "ADB: не сопряжён. Откройте «Беспроводную отладку» и нажмите «Найти порт»", COL_MUTED);
+                hasIdentity = Wadb.hasIdentity(IDENTITY);
             } catch (IOException e) {
                 status("ADB: проверка сопряжения не удалась: " + e.getMessage(), COL_RED);
+                return;
+            }
+            if (hasIdentity) {
+                status("ADB: ищу порт подключения (mDNS)…", COL_MUTED);
+            } else {
+                // После переустановки APK ключ сопряжения теряется: сразу ищем и порт сопряжения.
+                status("ADB: не сопряжён. Включите «Беспроводную отладку» и откройте «Сопряжение с кодом» на шлеме", COL_AMBER);
+                startPairingDiscovery();
             }
         });
     }
@@ -117,7 +124,7 @@ public final class ConnectionManager {
                 startConnectionDiscoveryOnMain();
                 if (!fhas) {
                     startPairingDiscovery();
-                    status("ADB: не сопряжён — откройте «Сопряжение с кодом» и нажмите «Найти порт»", COL_AMBER);
+                    status("ADB: не сопряжён — откройте «Сопряжение с кодом» на шлеме и введите 6 цифр", COL_AMBER);
                 } else {
                     status("ADB: ищу порт подключения (mDNS)…", COL_MUTED);
                 }
