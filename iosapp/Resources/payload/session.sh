@@ -651,5 +651,86 @@ if ! pidof system_server >/dev/null 2>&1; then
 fi
 
 echo "FINAL_ENFORCE=$(getenforce 2>/dev/null) raw=$(cat /sys/fs/selinux/enforce 2>/dev/null)"
+
+# --- blue LED blink for 120 s after successful root --------------------------
+# Runs detached so SESSION_DONE is not delayed. Blinks every RGB LED group
+# found in /sys/class/leds blue (red/green off), then turns them off. Only
+# starts when root is actually working (Magisk backend, Permissive, magiskd).
+if [ "$FALLBACK" = magisk ] && [ "$ENF_FINAL" = "0" ] && pidof magiskd >/dev/null 2>&1; then
+  LED_BLINK=/data/local/tmp/rootbeer_led_blue.sh
+  cat > "$LED_BLINK" <<'LED_BLUE_EOF'
+#!/system/bin/sh
+# Blink all RGB LED indicators blue for RB_LED_SECONDS (default 120), then off.
+LED_ROOT="${LED_ROOT:-/sys/class/leds}"
+SEC="${RB_LED_SECONDS:-120}"
+PIDFILE=/data/local/tmp/rootbeer_led_blue.pid
+echo $$ > "$PIDFILE" 2>/dev/null
+
+channels() {
+  want="$1"
+  for d in "$LED_ROOT"/*; do
+    [ -e "$d/brightness" ] || continue
+    lc=$(printf '%s' "${d##*/}" | tr '[:upper:]' '[:lower:]')
+    case "$lc" in
+      red|*:red|*_red|*-red)         [ "$want" = red ] && printf '%s\n' "$d" ;;
+      green|*:green|*_green|*-green) [ "$want" = green ] && printf '%s\n' "$d" ;;
+      blue|*:blue|*_blue|*-blue)     [ "$want" = blue ] && printf '%s\n' "$d" ;;
+    esac
+  done
+}
+
+write_ch() {
+  for d in $(channels "$1"); do
+    m=255
+    if [ -r "$d/max_brightness" ]; then
+      read -r m < "$d/max_brightness" 2>/dev/null || m=255
+    fi
+    case "$m" in ''|*[!0-9]*) m=255 ;; esac
+    [ "$m" -gt 0 ] 2>/dev/null || m=255
+    echo $(( $2 * m / 255 )) > "$d/brightness" 2>/dev/null || true
+  done
+}
+
+all_off() {
+  write_ch red 0
+  write_ch green 0
+  write_ch blue 0
+}
+
+cleanup() {
+  all_off
+  rm -f "$PIDFILE" 2>/dev/null
+  exit 0
+}
+trap cleanup INT TERM HUP
+
+# Blink only if at least one RGB indicator is present.
+if [ -z "$(channels blue)" ]; then
+  cleanup
+fi
+
+NOW=$(date +%s 2>/dev/null || echo 0)
+END=$(( NOW + SEC ))
+while [ "$NOW" -lt "$END" ]; do
+  write_ch red 0
+  write_ch green 0
+  write_ch blue 255
+  sleep 0.5
+  write_ch blue 0
+  sleep 0.5
+  NOW=$(date +%s 2>/dev/null || echo 0)
+done
+cleanup
+LED_BLUE_EOF
+  chmod 755 "$LED_BLINK" 2>/dev/null || true
+  OLD_BLINK=$(cat /data/local/tmp/rootbeer_led_blue.pid 2>/dev/null)
+  [ -n "$OLD_BLINK" ] && kill "$OLD_BLINK" 2>/dev/null || true
+  rm -f /data/local/tmp/rootbeer_led_blue.pid 2>/dev/null
+  RB_LED_SECONDS="${RB_LED_SECONDS:-120}" setsid sh "$LED_BLINK" >/dev/null 2>&1 </dev/null &
+  echo "led_blue_blink=started(${RB_LED_SECONDS:-120}s)"
+else
+  echo "led_blue_blink=skipped (root not confirmed)"
+fi
+
 echo SESSION_DONE
 chmod 666 "$LOG" 2>/dev/null || true

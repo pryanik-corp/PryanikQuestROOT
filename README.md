@@ -17,6 +17,7 @@
 | `root.ps1` | Вся логика: проверка версии, KASLR-проба, запуск эксплойта, проверка root |
 | `quest_ui.bat` | Запуск настольного UI на Python |
 | `winapp/` | Исходники ПК-UI и сборка автономного `PryanikQuestROOT-1.0.1.exe`: `quest_ui.py`, `build_exe.ps1`, `version_info.txt`, `ui_assets/` (картинка шлема, иконка, генератор), `requirements.txt`, `README.md` |
+| `iosapp/` | Исходники iOS-приложения (SwiftUI + BoringSSL, Xcode-проект) и `build_ipa.sh` для сборки IPA на macOS: рут шлема с iPhone по Wireless ADB |
 | `PryanikQuestROOT.apk` | Приложение для шлема: рут прямо с Quest через Wireless ADB (сопряжение по 6-значному коду) |
 | `app/` | Исходники Android-приложения (Java: `MainActivity`, `ConnectionManager`, `RootFlow`; WADB-библиотека) и `build_apk.ps1` |
 | `scripts.bat` | Меню-лаунчер для скриптов из `scripts/` (запуск по adb) |
@@ -35,7 +36,7 @@
 5. Запуск `wq7x_run` (SO_REUSEPORT UAF) → uid 0 → `session.sh` → Singularity Magisk (runtime, без записи разделов).
 6. Проверка результата: `su -c id` = `uid=0(root)`, `magiskd` запущен, SELinux `Permissive`, `ROOTBEER_RESULT=1`.
 7. После рута по USB-кабелю скрипт включает **ADB по Wi-Fi**: `adb tcpip 5555`, берёт IP из `wlan0`, подключается `adb connect <IP>:5555` и печатает адрес для подключения без кабеля (так же работает и при повторном запуске, когда root уже активен).
-8. **Синий индикатор после успешного рута**: все RGB LED-индикаторы шлема мигают синим **120 секунд**, затем гаснут. Работает одинаково в Windows, macOS и APK — мигание запускает `session.sh` в фоне только при подтверждённом root (Magisk, Permissive, `magiskd` запущен).
+8. **Синий индикатор после успешного рута**: все RGB LED-индикаторы шлема мигают синим **120 секунд**, затем гаснут. Работает одинаково в Windows, macOS, iOS и APK — мигание запускает `session.sh` в фоне только при подтверждённом root (Magisk, Permissive, `magiskd` запущен).
 
 ## Требования
 
