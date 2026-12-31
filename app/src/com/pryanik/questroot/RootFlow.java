@@ -66,7 +66,7 @@ public final class RootFlow {
         EXPECTED_HASHES.put("wq7x_run", "803c197d71654866a576daa7ef7ce1ac17ac93a5d4b7a68ecbb16250d5e2792e");
         EXPECTED_HASHES.put("wq7x_kprobe", "343771e9a7429ce899b42a13d004155a143fc460fdcccaeffcfca0a144013b82");
         EXPECTED_HASHES.put("buffter_payload.sh", "d16fbee12664b61578556a638b6a4c6c1060613051e412d0e1ce6ae4091883b3");
-        EXPECTED_HASHES.put("session.sh", "6983412819fbe172bac2ee8a4b522745f10d9de3b2c6a73bd75d1b3292bec495");
+        EXPECTED_HASHES.put("session.sh", "dec2451f1f59811d4541045f2f43d69d47531ae7de2547522d8f53b9e22432d3");
         EXPECTED_HASHES.put("singularity_magisk.sh", "9be9239aca86544bbd06ff7311e07ea201045ac05cf47e5a2651473dd95db379");
         EXPECTED_HASHES.put("guard.sh", "a1987bfb408706e4b4480dfcc178362109af05e704adad0d60e98614a7cac98f");
         EXPECTED_HASHES.put("librootbeer_su.so", "cbf45960c2087c48b8e612e9bdec15fef161efa536d42be0eb57f1f0ab9dc04c");

@@ -50,8 +50,8 @@ powershell -ExecutionPolicy Bypass -File .\winapp\build_exe.ps1
 
 - страница релиза: https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.3
 - файл: https://github.com/pryanik-corp/PryanikQuestROOT/releases/download/v1.0.3/PryanikQuestROOT-1.0.3.exe
-- размер: 35 151 008 байт
-- SHA-256: `59354f054636c77c97b08df517ffac7b2be4a71d5b06f04de3b7e07f18b8d6ef`
+- размер: 35 151 212 байт
+- SHA-256: `8290d8836d425901d1fba10c4569de4369dbe2a791927908936a6e08f7c3a47e`
 
 ## Запуск из исходников
 
