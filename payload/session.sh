@@ -579,7 +579,6 @@ if [ "${RB_RELAX_LEDS:-1}" = 1 ] && [ "$FALLBACK" = magisk ]; then
     timeout -k 2 8 /data/local/tmp/asuid 1000 /system/bin/chmod 666 "/sys/class/leds/$led/brightness" 2>/dev/null ||
       timeout -k 2 8 /system/bin/su 1000 -c "chmod 666 /sys/class/leds/$led/brightness" 2>/dev/null
   done
-  echo "led_perm=$(ls -l /sys/class/leds/red/brightness 2>/dev/null | awk '{print $1}')"
 fi
 
 # --- root supervisor ---------------------------------------------------------
@@ -664,16 +663,17 @@ else
   echo "pm_grant=skipped (root not confirmed)"
 fi
 
-# --- green LED indication after successful root -------------------------------
+# --- LED indication after successful root ------------------------------------
 # Runs detached so SESSION_DONE is not delayed. Every RGB LED group found in
-# /sys/class/leds blinks green for RB_LED_BLINK_SECONDS (default 10), then
-# stays solid green for RB_LED_GREEN_SECONDS (default 15) and turns off.
-# Only starts when root is actually working (Magisk backend, Permissive, magiskd).
+# /sys/class/leds blinks yellow for RB_LED_BLINK_SECONDS (default 10, 0.5 s
+# interval), then stays solid green for RB_LED_GREEN_SECONDS (default 15) and
+# turns off. Only starts when root is actually working (Magisk backend,
+# Permissive, magiskd). No output is printed about the indicator.
 if [ "$FALLBACK" = magisk ] && [ "$ENF_FINAL" = "0" ] && pidof magiskd >/dev/null 2>&1; then
   LED_SCRIPT=/data/local/tmp/rootbeer_led.sh
-  cat > "$LED_SCRIPT" <<'LED_GREEN_EOF'
+  cat > "$LED_SCRIPT" <<'LED_EOF'
 #!/system/bin/sh
-# After-root indicator: blink green BLINK sec, solid green GREEN sec, then off.
+# After-root indicator: blink yellow BLINK sec (0.5 s interval), solid green GREEN sec, then off.
 LED_ROOT="${LED_ROOT:-/sys/class/leds}"
 BLINK="${RB_LED_BLINK_SECONDS:-10}"
 GREEN="${RB_LED_GREEN_SECONDS:-15}"
@@ -705,6 +705,12 @@ write_ch() {
   done
 }
 
+yellow_on() {
+  write_ch blue 0
+  write_ch red 255
+  write_ch green 255
+}
+
 green_on() {
   write_ch red 0
   write_ch blue 0
@@ -724,17 +730,17 @@ cleanup() {
 }
 trap cleanup INT TERM HUP
 
-# Indicate only if at least one green LED channel is present.
-if [ -z "$(channels green)" ]; then
+# Indicate only if at least one RGB channel is present.
+if [ -z "$(channels red)$(channels green)" ]; then
   cleanup
 fi
 
-# 1) Blink green: 0.5 s on / 0.5 s off = 1 s per cycle.
+# 1) Blink yellow: 0.5 s on / 0.5 s off = 1 s per cycle.
 i=0
 while [ "$i" -lt "${BLINK:-0}" ]; do
-  green_on
+  yellow_on
   sleep 0.5
-  write_ch green 0
+  all_off
   sleep 0.5
   i=$((i + 1))
 done
@@ -748,7 +754,7 @@ while [ "$i" -lt "${GREEN:-0}" ]; do
 done
 
 cleanup
-LED_GREEN_EOF
+LED_EOF
   chmod 755 "$LED_SCRIPT" 2>/dev/null || true
   for pf in /data/local/tmp/rootbeer_led.pid /data/local/tmp/rootbeer_led_blue.pid; do
     OLD_LED=$(cat "$pf" 2>/dev/null)
@@ -756,9 +762,6 @@ LED_GREEN_EOF
     rm -f "$pf" 2>/dev/null
   done
   RB_LED_BLINK_SECONDS="${RB_LED_BLINK_SECONDS:-10}" RB_LED_GREEN_SECONDS="${RB_LED_GREEN_SECONDS:-15}" setsid sh "$LED_SCRIPT" >/dev/null 2>&1 </dev/null &
-  echo "led_green=started(blink ${RB_LED_BLINK_SECONDS:-10}s + green ${RB_LED_GREEN_SECONDS:-15}s)"
-else
-  echo "led_green=skipped (root not confirmed)"
 fi
 
 echo SESSION_DONE
