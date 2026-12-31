@@ -52,7 +52,7 @@ import java.util.regex.Pattern;
 public final class MainActivity extends Activity implements ConnectionManager.Listener {
 
     private static final String TAG = "PryanikQuestROOT";
-    private static final String APP_VERSION = "1.0.3";
+    private static final String APP_VERSION = "1.0.4";
     private static final String REPO = "pryanik-corp/PryanikQuestROOT";
     private static final String LATEST_API = "https://api.github.com/repos/" + REPO + "/releases/latest";
     private static final String RELEASES_PAGE = "https://github.com/" + REPO + "/releases/latest";

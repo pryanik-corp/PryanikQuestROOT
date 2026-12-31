@@ -2,7 +2,7 @@ import Foundation
 
 // ------------------------------------------------------------------ константы приложения
 enum AppConst {
-    static let version = "1.0.3"
+    static let version = "1.0.4"
     static let deviceName = "panther"
     static let deviceBuild = "4183210031400610"
     static let deviceKernel = "5.10.252-ge3ce31dc3774"

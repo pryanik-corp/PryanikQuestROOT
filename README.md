@@ -16,7 +16,7 @@
 | `root.bat` | Запуск в один клик: меню `1` — USB, `2` — Wi-Fi (ввод IP) |
 | `root.ps1` | Вся логика: проверка версии, KASLR-проба, запуск эксплойта, проверка root |
 | `quest_ui.bat` | Запуск настольного UI на Python |
-| `winapp/` | Исходники ПК-UI и сборка автономного `PryanikQuestROOT-1.0.3.exe`: `quest_ui.py`, `build_exe.ps1`, `version_info.txt`, `ui_assets/` (картинка шлема, иконка, генератор), `requirements.txt`, `README.md` |
+| `winapp/` | Исходники ПК-UI и сборка автономного `PryanikQuestROOT-1.0.4.exe`: `quest_ui.py`, `build_exe.ps1`, `version_info.txt`, `ui_assets/` (картинка шлема, иконка, генератор), `requirements.txt`, `README.md` |
 | `macosapp/` | Исходники macOS-приложения (SwiftUI, `build_app.sh`): рут шлема с Mac по USB/Wi-Fi ADB |
 | `iosapp/` | Исходники iOS-приложения (SwiftUI + BoringSSL, Xcode-проект) и `build_ipa.sh` для сборки IPA на macOS: рут шлема с iPhone по Wireless ADB |
 | `PryanikQuestROOT.apk` | Приложение для шлема: рут прямо с Quest через Wireless ADB (сопряжение по 6-значному коду), блокировка обновлений ОС и проверка обновлений приложения |
@@ -59,7 +59,7 @@
 
 ## Настольный UI
 
-Запуск: `quest_ui.bat` (или `python winapp\quest_ui.py`), либо готовый `PryanikQuestROOT-1.0.3.exe` из релиза [v1.0.3](https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.3) — автономный exe для Windows, Python и adb уже внутри.
+Запуск: `quest_ui.bat` (или `python winapp\quest_ui.py`), либо готовый `PryanikQuestROOT-1.0.4.exe` из релиза [v1.0.4](https://github.com/pryanik-corp/PryanikQuestROOT/releases/tag/v1.0.4) — автономный exe для Windows, Python и adb уже внутри.
 
 - Требования для запуска из исходников: Python 3.9+ (tkinter входит в установку Python для Windows) и Pillow (`pip install pillow`).
 - UI сам опрашивает `adb devices` каждые ~2 секунды:
@@ -92,7 +92,7 @@
 
 Особенности:
 - После успешного получения root индикаторы шлема мигают зелёным 10 секунд, затем горят зелёным 15 секунд и гаснут.
-- **После переустановки APK на самом шлеме** Android сбрасывает право `WRITE_SECURE_SETTINGS` и ключ сопряжения WADB, поэтому приложение не может само включить беспроводную отладку. В APK 1.0.3 (versionCode 8) шаги показываются прямо на экране, порт сопряжения ищется автоматически, а после первого успешного root право `WRITE_SECURE_SETTINGS` выдаётся само и сохраняется дальше: «Настройки разработчика» → «Беспроводная отладка» → «Сопряжение с кодом» → «Найти порт» → 6 цифр → «Сопрячь» → «Подключиться» → ROOT NOW. Либо один раз с ПК: `adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS`.
+- **После переустановки APK на самом шлеме** Android сбрасывает право `WRITE_SECURE_SETTINGS` и ключ сопряжения WADB, поэтому приложение не может само включить беспроводную отладку. В APK 1.0.4 (versionCode 9) шаги показываются прямо на экране, порт сопряжения ищется автоматически, а после первого успешного root право `WRITE_SECURE_SETTINGS` выдаётся само и сохраняется дальше: «Настройки разработчика» → «Беспроводная отладка» → «Сопряжение с кодом» → «Найти порт» → 6 цифр → «Сопрячь» → «Подключиться» → ROOT NOW. Либо один раз с ПК: `adb shell pm grant com.pryanik.questroot android.permission.WRITE_SECURE_SETTINGS`.
 - **Карточка «3 · Обновления» в APK**: при подключении по ADB приложение проверяет состояние обновлений ОС шлема и показывает кнопку **«Заблокировать обновление»** (или **«Вернуть обновление ОС»**, если обновления уже заблокированы); **«Проверить обновления»** запрашивает GitHub и при наличии новой версии APK показывает окно с версией и кнопками «Отмена»/«Загрузить» (скачивание APK и запуск системного установщика). Автопроверка выполняется при запуске.
 - Одна попытка на загрузку; после перезагрузки root пропадает (runtime).
 - Wireless ADB лучше включать заново после каждой перезагрузки (при необходимости заново сопрягите — ключ можно удалить кнопкой «Забыть»).

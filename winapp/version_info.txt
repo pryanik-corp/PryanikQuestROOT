@@ -17,11 +17,11 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'pryanik-corp'),
           StringStruct('FileDescription', 'PryanikQuestROOT - root tool for Meta Quest 3S'),
-          StringStruct('FileVersion', '1.0.3.0'),
+          StringStruct('FileVersion', '1.0.4.0'),
           StringStruct('InternalName', 'PryanikQuestROOT'),
-          StringStruct('OriginalFilename', 'PryanikQuestROOT-1.0.3.exe'),
+          StringStruct('OriginalFilename', 'PryanikQuestROOT-1.0.4.exe'),
           StringStruct('ProductName', 'PryanikQuestROOT'),
-          StringStruct('ProductVersion', '1.0.3')
+          StringStruct('ProductVersion', '1.0.4')
         ]
       )
     ]),
